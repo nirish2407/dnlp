@@ -98,9 +98,18 @@ class BertLayer(nn.Module):
         ln_layer: the layer norm to be applied
         """
         ### TODO
-        raise NotImplementedError
+        # raise NotImplementedError
         # Hint: Remember that BERT applies dropout to the output of each sub-layer,
         # before it is added to the sub-layer input and normalized.
+
+        # Pass output through dense linear layer
+        transformed = dense_layer(output)
+
+        # Apply dropout to the output of the sub-layer
+        dropped = dropout(transformed)
+
+        # Add residual connection (input) and normalize
+        return ln_layer(input + dropped)
 
     def forward(self, hidden_states, attention_mask):
         """
