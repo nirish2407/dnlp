@@ -117,7 +117,34 @@ class BertLayer(nn.Module):
         4. a add-norm that takes the input and output of the feed forward layer
         """
         ### TODO
-        raise NotImplementedError
+        # raise NotImplementedError
+    
+        # 1) Multi-head Self Attention
+        self_attention_output = self.self_attention(hidden_states, attention_mask)
+
+        # 2) Add-norm layer after attention
+        self_attention_output = self.add_norm(
+            input=hidden_states, 
+            output=self_attention_output, 
+            dense_layer=self.attention_dense, 
+            dropout=self.attention_dropout, 
+            ln_layer=self.attention_layer_norm
+        )
+
+        # 3) Feed forward layer
+        interm_output = self.interm_dense(self_attention_output)
+        interm_output = self.interm_af(interm_output)
+
+        # 4) Add-norm layer after feed forward network
+        layer_output = self.add_norm(
+            input=self_attention_output, 
+            output=interm_output, 
+            dense_layer=self.out_dense, 
+            dropout=self.out_dropout, 
+            ln_layer=self.out_layer_norm
+        )
+
+        return layer_output
 
 
 class BertModel(BertPreTrainedModel):
