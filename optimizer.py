@@ -68,6 +68,32 @@ class AdamW(Optimizer):
                 #    (incorporating the learning rate again).
 
                 ### TODO
-                raise NotImplementedError
+                # initialize state on first step
+                if len(state) == 0:
+                    state['step'] = 0
+                    state['m'] = torch.zeros_like(p.data)  # first moment
+                    state['v'] = torch.zeros_like(p.data)  # second moment
+
+                # get state variables
+                m, v = state['m'], state['v']
+                beta1, beta2 = group['betas']
+                state['step'] += 1
+                t = state['step']
+
+                # 1. update first moment (moving average of gradient)
+                m.mul_(beta1).add_(grad, alpha=1.0 - beta1)
+
+                # 2. update second moment (moving average of squared gradient)
+                v.mul_(beta2).addcmul_(grad, grad, value=1.0 - beta2)
+
+                # 3. bias corrected learning rate (efficient version)
+                alpha_t = alpha * math.sqrt(1.0 - beta2 ** t) / (1.0 - beta1 ** t)
+
+                # 4. update parameters
+                p.data.addcdiv_(m, v.sqrt().add_(group['eps']), value=-alpha_t)
+
+                # 5. weight decay (applied separately after gradient update)
+                if group['weight_decay'] > 0.0:
+                    p.data.add_(p.data, alpha=-(alpha * group['weight_decay']))
 
         return loss
