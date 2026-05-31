@@ -47,11 +47,34 @@ class BertSelfAttention(nn.Module):
         # adding tokens with a large negative number.
 
         ### TODO
-        raise NotImplementedError
+        # raise NotImplementedError
         # Normalize the scores.
         # Multiply the attention scores to the value and get back V'.
         # Next, we need to concat multi-heads and recover the original shape
         # [bs, seq_len, num_attention_heads * attention_head_size = hidden_size].
+
+        # Compute attention scores: S = (Q * K^T) / sqrt(d_k)
+        d_k = self.attention_head_size
+        attention_scores = torch.matmul(query, key.transpose(-1, -2)) / math.sqrt(d_k)
+
+        # Apply attention mask (non-padding tokens = 0, padding = large negative)
+        attention_scores = attention_scores + attention_mask
+
+        # Normalize the scores (softmax)
+        attention_distribution = F.softmax(attention_scores, dim=-1)
+
+        # Apply dropout to the normalized scores.
+        attention_distribution = self.dropout(attention_distribution)
+
+        # Weighted sum of values
+        context_layer = torch.matmul(attention_distribution, value)
+
+        # Reshape back to [bs, seq_len, hidden_size]
+        context_layer = context_layer.transpose(1, 2).contiguous()
+        bs, seq_len = context_layer.shape[:2]
+        context_layer = context_layer.view(bs, seq_len, self.all_head_size)
+
+        return context_layer
 
     def forward(self, hidden_states, attention_mask):
         """
