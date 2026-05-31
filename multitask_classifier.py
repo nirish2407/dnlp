@@ -64,19 +64,16 @@ class MultitaskBERT(nn.Module):
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
-        ### TODO
-        raise NotImplementedError
+
+        self.dropout = nn.Dropout(config.hidden_dropout_prob)
+        self.similarity_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
+        self.sentiment_linear = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
+        self.paraphrase_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
 
     def forward(self, input_ids, attention_mask):
         """Takes a batch of sentences and produces embeddings for them."""
-
-        # The final BERT embedding is the hidden state of [CLS] token (the first token).
-        # See BertModel.forward() for more details.
-        # Here, you can start by just returning the embeddings straight from BERT.
-        # When thinking of improvements, you can later try modifying this
-        # (e.g., by adding other layers).
-        ### TODO
-        raise NotImplementedError
+        outputs = self.bert(input_ids, attention_mask)
+        return outputs
 
     def predict_sentiment(self, input_ids, attention_mask):
         """
@@ -86,8 +83,9 @@ class MultitaskBERT(nn.Module):
         Thus, your output should contain 5 logits for each sentence.
         Dataset: SST
         """
-        ### TODO
-        raise NotImplementedError
+        out = self.forward(input_ids, attention_mask)
+        pooled = self.dropout(out['pooler_output'])
+        return self.sentiment_linear(pooled)
 
     def predict_paraphrase(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
         """
@@ -96,8 +94,10 @@ class MultitaskBERT(nn.Module):
         during evaluation, and handled as a logit by the appropriate loss function.
         Dataset: Quora
         """
-        ### TODO
-        raise NotImplementedError
+        out1 = self.forward(input_ids_1, attention_mask_1)['pooler_output']
+        out2 = self.forward(input_ids_2, attention_mask_2)['pooler_output']
+        combined = torch.cat([out1, out2], dim=-1)
+        return self.paraphrase_linear(self.dropout(combined))
 
     def predict_similarity(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
         """
@@ -106,8 +106,25 @@ class MultitaskBERT(nn.Module):
         it will be handled as a logit by the appropriate loss function.
         Dataset: STS
         """
-        ### TODO
-        raise NotImplementedError
+        # get BERT output for both sentences
+        out1 = self.forward(input_ids_1, attention_mask_1)
+        out2 = self.forward(input_ids_2, attention_mask_2)
+
+        # take pooler output (CLS token) for each
+        pool1 = out1['pooler_output']
+        pool2 = out2['pooler_output']
+
+        # concatenate both representations
+        combined = torch.cat([pool1, pool2], dim=-1)
+
+        # dropout + linear layer
+        combined = self.dropout(combined)
+        logits = self.similarity_linear(combined)
+
+        # scale output to 0-5 range
+        logits = torch.sigmoid(logits) * 5
+
+        return logits
 
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
@@ -138,11 +155,10 @@ def save_model(model, optimizer, args, config, filepath):
     print(f"Saving the model to {filepath}.")
 
 
-# TODO Currently only trains on SST dataset!
 def train_multitask(args):
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
+
     # Load data
-    # Create the data and its corresponding datasets and dataloader:
     sst_train_data, _, quora_train_data, sts_train_data, etpc_train_data = load_multitask_data(
         args.sst_train, args.quora_train, args.sts_train, args.etpc_train, split="train"
     )
@@ -177,10 +193,23 @@ def train_multitask(args):
             collate_fn=sst_dev_data.collate_fn,
         )
 
-    ### TODO
-    #   Load data for the other datasets
-    # If you are doing the paraphrase type detection with the minBERT model as well, make sure
-    # to transform the the data labels into binaries (as required in the bart_detection.py script)
+    # STS dataset
+    if args.task == "sts" or args.task == "multitask":
+        sts_train_data = SentencePairDataset(sts_train_data, args)
+        sts_dev_data = SentencePairDataset(sts_dev_data, args)
+
+        sts_train_dataloader = DataLoader(
+            sts_train_data,
+            shuffle=True,
+            batch_size=args.batch_size,
+            collate_fn=sts_train_data.collate_fn,
+        )
+        sts_dev_dataloader = DataLoader(
+            sts_dev_data,
+            shuffle=False,
+            batch_size=args.batch_size,
+            collate_fn=sts_dev_data.collate_fn,
+        )
 
     # Init model
     config = {
@@ -214,8 +243,6 @@ def train_multitask(args):
         num_batches = 0
 
         if args.task == "sst" or args.task == "multitask":
-            # Train the model on the sst dataset.
-
             for batch in tqdm(
                 sst_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
             ):
@@ -239,19 +266,35 @@ def train_multitask(args):
                 num_batches += 1
 
         if args.task == "sts" or args.task == "multitask":
-            # Trains the model on the sts dataset
-            ### TODO
-            raise NotImplementedError
+            for batch in tqdm(
+                sts_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
+            ):
+                b_ids_1 = batch["token_ids_1"].to(device)
+                b_mask_1 = batch["attention_mask_1"].to(device)
+                b_ids_2 = batch["token_ids_2"].to(device)
+                b_mask_2 = batch["attention_mask_2"].to(device)
+                b_labels = batch["labels"].float().to(device)
+
+                optimizer.zero_grad()
+                logits = model.predict_similarity(
+                    b_ids_1, b_mask_1, b_ids_2, b_mask_2
+                )
+                loss = F.mse_loss(logits.squeeze(), b_labels)
+                loss.backward()
+                optimizer.step()
+
+                train_loss += loss.item()
+                num_batches += 1
 
         if args.task == "qqp" or args.task == "multitask":
             # Trains the model on the qqp dataset
-            ### TODO
-            raise NotImplementedError
+            ### TODO - teammate implements this
+            pass
 
         if args.task == "etpc" or args.task == "multitask":
             # Trains the model on the etpc dataset
-            ### TODO
-            raise NotImplementedError
+            ### TODO - teammate implements this
+            pass
 
         train_loss = train_loss / num_batches
 
@@ -349,9 +392,6 @@ def get_args():
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
     parser.add_argument("--sts_test", type=str, default="data/sts-similarity-test-student.csv")
 
-    # TODO
-    # You should split the train data into a train and dev set first and change the
-    # default path of the --etpc_dev argument to your dev set.
     parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-train.csv")
     parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-dev.csv")
     parser.add_argument(
@@ -452,7 +492,7 @@ def get_args():
 
 if __name__ == "__main__":
     args = get_args()
-    args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"  # save path
-    seed_everything(args.seed)  # fix the seed for reproducibility
+    args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"
+    seed_everything(args.seed)
     train_multitask(args)
     test_model(args)
