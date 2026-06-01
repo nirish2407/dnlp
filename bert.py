@@ -47,34 +47,23 @@ class BertSelfAttention(nn.Module):
         # adding tokens with a large negative number.
 
         ### TODO
-        # raise NotImplementedError
         # Normalize the scores.
         # Multiply the attention scores to the value and get back V'.
         # Next, we need to concat multi-heads and recover the original shape
         # [bs, seq_len, num_attention_heads * attention_head_size = hidden_size].
 
-        # Compute attention scores: S = (Q * K^T) / sqrt(d_k)
-        d_k = self.attention_head_size
-        attention_scores = torch.matmul(query, key.transpose(-1, -2)) / math.sqrt(d_k)
-
-        # Apply attention mask (non-padding tokens = 0, padding = large negative)
-        attention_scores = attention_scores + attention_mask
-
-        # Normalize the scores (softmax)
-        attention_distribution = F.softmax(attention_scores, dim=-1)
-
-        # Apply dropout to the normalized scores.
-        attention_distribution = self.dropout(attention_distribution)
-
-        # Weighted sum of values
-        context_layer = torch.matmul(attention_distribution, value)
-
-        # Reshape back to [bs, seq_len, hidden_size]
-        context_layer = context_layer.transpose(1, 2).contiguous()
-        bs, seq_len = context_layer.shape[:2]
-        context_layer = context_layer.view(bs, seq_len, self.all_head_size)
-
-        return context_layer
+        # Compute raw attention scores: [bs, heads, seq_len, seq_len]
+        scores = torch.matmul(query, key.transpose(-1, -2)) / math.sqrt(self.attention_head_size)
+        # Apply attention mask (large negative on padding positions)
+        scores = scores + attention_mask
+        # Normalize scores with softmax and apply dropout
+        attn_weights = self.dropout(F.softmax(scores, dim=-1))
+        # Multiply attention weights by values: [bs, heads, seq_len, head_size]
+        context = torch.matmul(attn_weights, value)
+        # Concat heads and recover original shape: [bs, seq_len, hidden_size]
+        bs, _, seq_len, _ = context.shape
+        context = context.transpose(1, 2).contiguous().view(bs, seq_len, self.all_head_size)
+        return context
 
     def forward(self, hidden_states, attention_mask):
         """
@@ -121,18 +110,10 @@ class BertLayer(nn.Module):
         ln_layer: the layer norm to be applied
         """
         ### TODO
-        # raise NotImplementedError
         # Hint: Remember that BERT applies dropout to the output of each sub-layer,
         # before it is added to the sub-layer input and normalized.
 
-        # Pass output through dense linear layer
-        transformed = dense_layer(output)
-
-        # Apply dropout to the output of the sub-layer
-        dropped = dropout(transformed)
-
-        # Add residual connection (input) and normalize
-        return ln_layer(input + dropped)
+        return ln_layer(input + dropout(dense_layer(output)))
 
     def forward(self, hidden_states, attention_mask):
         """
@@ -149,34 +130,20 @@ class BertLayer(nn.Module):
         4. a add-norm that takes the input and output of the feed forward layer
         """
         ### TODO
-        # raise NotImplementedError
-    
-        # 1) Multi-head Self Attention
-        self_attention_output = self.self_attention(hidden_states, attention_mask)
 
-        # 2) Add-norm layer after attention
-        self_attention_output = self.add_norm(
-            input=hidden_states, 
-            output=self_attention_output, 
-            dense_layer=self.attention_dense, 
-            dropout=self.attention_dropout, 
-            ln_layer=self.attention_layer_norm
-        )
-
-        # 3) Feed forward layer
-        interm_output = self.interm_dense(self_attention_output)
-        interm_output = self.interm_af(interm_output)
-
-        # 4) Add-norm layer after feed forward network
-        layer_output = self.add_norm(
-            input=self_attention_output, 
-            output=interm_output, 
-            dense_layer=self.out_dense, 
-            dropout=self.out_dropout, 
-            ln_layer=self.out_layer_norm
-        )
-
-        return layer_output
+        # 1. Multi-head self-attention
+        attn_output = self.self_attention(hidden_states, attention_mask)
+        # 2. Add & Norm after attention
+        hidden_states = self.add_norm(hidden_states, attn_output,
+                                      self.attention_dense, self.attention_dropout,
+                                      self.attention_layer_norm)
+        # 3. Feed-forward
+        ff_output = self.interm_af(self.interm_dense(hidden_states))
+        # 4. Add & Norm after feed-forward
+        hidden_states = self.add_norm(hidden_states, ff_output,
+                                      self.out_dense, self.out_dropout,
+                                      self.out_layer_norm)
+        return hidden_states
 
 
 class BertModel(BertPreTrainedModel):
@@ -222,13 +189,14 @@ class BertModel(BertPreTrainedModel):
         # Get word embedding from self.word_embedding into input_embeds.
         inputs_embeds = self.word_embedding(input_ids)
         ### TODO
-        # raise NotImplementedError
+
 
         # Get position index and position embedding from self.pos_embedding into pos_embeds.
         pos_ids = self.position_ids[:, :seq_length]
+
         pos_embeds = self.pos_embedding(pos_ids)
         ### TODO
-        # raise NotImplementedError
+
 
         # Get token type ids, since we are not considering token type,
         # this is just a placeholder.
@@ -236,17 +204,13 @@ class BertModel(BertPreTrainedModel):
         tk_type_embeds = self.tk_type_embedding(tk_type_ids)
 
         ### TODO
-        # raise NotImplementedError
         # Add three embeddings together; then apply embed_layer_norm and dropout and
         # return the hidden states.
-        
-        # Sum all embeddings
-        embeddings = inputs_embeds + pos_embeds + tk_type_embeds
-        # Layer norm + dropout
-        embeddings = self.embed_layer_norm(embeddings)
-        embeddings = self.embed_dropout(embeddings)
-        
-        return embeddings
+
+        hidden_states = inputs_embeds + pos_embeds + tk_type_embeds
+        hidden_states = self.embed_layer_norm(hidden_states)
+        hidden_states = self.embed_dropout(hidden_states)
+        return hidden_states
 
     def encode(self, hidden_states, attention_mask):
         """
