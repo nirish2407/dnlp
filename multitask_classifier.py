@@ -124,7 +124,7 @@ class MultitaskBERT(nn.Module):
         # scale output to 0-5 range
         logits = torch.sigmoid(logits) * 5
 
-        return logits
+        return logits.squeeze(-1)
 
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
@@ -195,8 +195,8 @@ def train_multitask(args):
 
     # STS dataset
     if args.task == "sts" or args.task == "multitask":
-        sts_train_data = SentencePairDataset(sts_train_data, args)
-        sts_dev_data = SentencePairDataset(sts_dev_data, args)
+        sts_train_data = SentencePairDataset(sts_train_data, args, isRegression=True)
+        sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
 
         sts_train_dataloader = DataLoader(
             sts_train_data,
@@ -260,6 +260,7 @@ def train_multitask(args):
                 logits = model.predict_sentiment(b_ids, b_mask)
                 loss = F.cross_entropy(logits, b_labels.view(-1))
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 optimizer.step()
 
                 train_loss += loss.item()
@@ -279,8 +280,9 @@ def train_multitask(args):
                 logits = model.predict_similarity(
                     b_ids_1, b_mask_1, b_ids_2, b_mask_2
                 )
-                loss = F.mse_loss(logits.squeeze(), b_labels)
+                loss = F.mse_loss(logits, b_labels)
                 loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
                 optimizer.step()
 
                 train_loss += loss.item()
@@ -493,6 +495,9 @@ def get_args():
 if __name__ == "__main__":
     args = get_args()
     args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"
+    os.makedirs("models", exist_ok=True)
+    os.makedirs("predictions/bert", exist_ok=True)
+    os.makedirs("predictions/bert/multitask", exist_ok=True)
     seed_everything(args.seed)
     train_multitask(args)
     test_model(args)
