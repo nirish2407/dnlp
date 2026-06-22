@@ -11,6 +11,7 @@ from transformers import AutoTokenizer, BartModel
 from sklearn.metrics import matthews_corrcoef
 from optimizer import AdamW
 
+from sklearn.model_selection import train_test_split
 
 TQDM_DISABLE = False
 
@@ -59,8 +60,63 @@ def transform_data(dataset, max_length=512):
     Return a DataLoader with the TensorDataset. You can choose a batch size of your
     choice.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
 
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    # Extract sentences - use already tokenized/split if available, otherwise concatenate
+    sentence1 = dataset["sentence1"].astype(str).tolist()
+    sentence2 = dataset["sentence2"].astype(str).tolist()
+
+    paired_sentences = list(zip(sentence1, sentence2))
+
+    # Tokenize
+    encoded = tokenizer(
+        paired_sentences,
+        padding=True,
+        truncation=True,
+        max_length=max_length,
+        return_tensors="pt"
+    )
+
+    input_ids = encoded["input_ids"]
+    attention_mask = encoded["attention_mask"]
+
+    dropped_labels = {12, 19, 20, 23, 27}
+    valid_labels = [i for i in range(32) if i not in dropped_labels]
+    label_to_index = {label: idx for idx, label in enumerate(valid_labels)}
+
+    # Parse paraphrase_types column
+    if "paraphrase_types" in dataset.columns:
+        labels = []
+
+        for label_str in dataset["paraphrase_types"]:
+            binary = np.zeros(26)
+
+            if pd.isna(label_str):
+                labels.append(binary)
+                continue
+
+            if isinstance(label_str, str):
+                label_list = ast.literal_eval(label_str)
+            else:
+                label_list = label_str
+
+            for label in set(label_list):
+                if label in label_to_index:
+                    binary[label_to_index[label]] = 1
+
+            labels.append(binary)
+
+        labels = torch.tensor(labels, dtype=torch.float)
+
+        tensor_dataset = TensorDataset(input_ids, attention_mask, labels)
+        dataloader = DataLoader(tensor_dataset, batch_size=8, shuffle=True)
+    else:
+        tensor_dataset = TensorDataset(input_ids, attention_mask)
+        dataloader = DataLoader(tensor_dataset, batch_size=8, shuffle=False)
+
+    return dataloader
 
 def train_model(model, train_data, dev_data, device):
     """
@@ -74,9 +130,51 @@ def train_model(model, train_data, dev_data, device):
     Return the trained model.
     """
     ### TODO
-    raise NotImplementedError
+    # raise NotImplementedError
 
+    optimizer = AdamW(model.parameters(), lr=2e-5)
+    criterion = nn.BCELoss()
 
+    epochs = 3
+
+    model.train()
+
+    for epoch in range(epochs):
+        total_loss = 0
+
+        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+            input_ids, attention_mask, labels = batch
+
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+            labels = labels.to(device)
+
+            optimizer.zero_grad()
+
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
+
+            loss = criterion(outputs, labels)
+            loss.backward()
+            optimizer.step()
+
+            total_loss += loss.item()
+
+        avg_loss = total_loss / len(train_data)
+
+        train_acc, _ = evaluate_model(model, train_data, device)
+        dev_acc, _ = evaluate_model(model, dev_data, device)
+
+        print(
+            f"Epoch {epoch+1}: "
+            f"Loss={avg_loss:.4f}, "
+            f"Train Acc={train_acc:.4f}, "
+            f"Dev Acc={dev_acc:.4f}"
+        )
+
+    return model
 
 def test_model(model, test_data, test_ids, device):
     """
@@ -87,7 +185,32 @@ def test_model(model, test_data, test_ids, device):
     """
     ### TODO
 
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    model.eval()
+    predictions = []
+
+    with torch.no_grad():
+        for batch in test_data:
+            input_ids, attention_mask = batch
+
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
+
+            preds = (outputs > 0.5).int().cpu().numpy()
+            predictions.extend(preds.tolist())
+
+    df = pd.DataFrame({
+        "id": test_ids,
+        "Predicted_Paraphrase_Types": predictions
+    })
+
+    return df
 
 
 def evaluate_model(model, test_data, device):
@@ -165,7 +288,14 @@ def finetune_paraphrase_detection(args):
 
     # TODO You might do a split of the train data into train/validation set here
     # (or in the csv files directly)
+    train_dataset, dev_dataset = train_test_split(
+        train_dataset,
+        test_size=0.2,
+        random_state=args.seed
+    )
+
     train_data = transform_data(train_dataset)
+    dev_data = transform_data(dev_dataset)
     test_data = transform_data(test_dataset)
 
     print(f"Loaded {len(train_dataset)} training samples.")
