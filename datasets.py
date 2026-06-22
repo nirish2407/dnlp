@@ -9,6 +9,7 @@ to train your model.
 
 
 import csv
+import os
 
 import torch
 from torch.utils.data import Dataset
@@ -321,7 +322,9 @@ def load_multitask_data(sst_filename, quora_filename, sts_filename, etpc_filenam
     print(f"Loaded {len(sts_data)} {split} examples from {sts_filename}")
 
     etpc_data = []
-    if split == "test":
+    if etpc_filename is None or not os.path.exists(etpc_filename):
+        print(f"Skipping ETPC {split} examples because file not found: {etpc_filename}")
+    elif split == "test":
         with open(etpc_filename, "r", encoding="utf-8") as fp:
             for record in csv.DictReader(fp):
                 sent_id = record["id"].lower().strip()
