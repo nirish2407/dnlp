@@ -68,11 +68,12 @@ def transform_data(dataset, max_length=512):
     sentence1 = dataset["sentence1"].astype(str).tolist()
     sentence2 = dataset["sentence2"].astype(str).tolist()
 
-    paired_sentences = list(zip(sentence1, sentence2))
+    #paired_sentences = list(zip(sentence1, sentence2))
 
-    # Tokenize
+    # Tokenize the sentences
     encoded = tokenizer(
-        paired_sentences,
+        sentence1,
+        sentence2,
         padding=True,
         truncation=True,
         max_length=max_length,
@@ -132,17 +133,24 @@ def train_model(model, train_data, dev_data, device):
     ### TODO
     # raise NotImplementedError
 
-    optimizer = AdamW(model.parameters(), lr=2e-5)
+    optimizer = AdamW(model.parameters(), lr=2e-5) #lr=1e-5
+    
+    # Using BCELoss because Sigmoid is already applied in the model
     criterion = nn.BCELoss()
 
+    # Using 5 epochs as suggested by the project baseline instructions
     epochs = 3
 
     model.train()
 
     for epoch in range(epochs):
+
+        model.train()
+
         total_loss = 0
 
-        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+        for batch in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", disable=TQDM_DISABLE):
+            
             input_ids, attention_mask, labels = batch
 
             input_ids = input_ids.to(device)
@@ -191,7 +199,9 @@ def test_model(model, test_data, test_ids, device):
     predictions = []
 
     with torch.no_grad():
-        for batch in test_data:
+        #for batch in test_data:
+        for batch in tqdm(test_data, desc="Testing", disable=TQDM_DISABLE):
+            
             input_ids, attention_mask = batch
 
             input_ids = input_ids.to(device)
@@ -205,6 +215,7 @@ def test_model(model, test_data, test_ids, device):
             preds = (outputs > 0.5).int().cpu().numpy()
             predictions.extend(preds.tolist())
 
+    # Create DataFrame
     df = pd.DataFrame({
         "id": test_ids,
         "Predicted_Paraphrase_Types": predictions
@@ -288,11 +299,23 @@ def finetune_paraphrase_detection(args):
 
     # TODO You might do a split of the train data into train/validation set here
     # (or in the csv files directly)
+
+    # Method 1: Split train into train/dev (80/20)
     train_dataset, dev_dataset = train_test_split(
         train_dataset,
         test_size=0.2,
         random_state=args.seed
     )
+
+    # Method 2
+    #train_dataset = train_dataset.sample(frac=0.8, random_state=args.seed)
+    #dev_dataset = train_dataset.drop(train_split.index)
+
+    # Method 3
+    #split_idx = int(0.8 * len(train_dataset))
+    #train_df = train_dataset.sample(frac=1, random_state=args.seed).reset_index(drop=True) # Shuffle
+    #dev_dataset = train_df.iloc[split_idx:]
+    #train_dataset = train_df.iloc[:split_idx]    
 
     train_data = transform_data(train_dataset)
     dev_data = transform_data(dev_dataset)
