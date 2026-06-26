@@ -23,7 +23,15 @@ from datasets import (
 from evaluation import model_eval_multitask, test_model_multitask
 from optimizer import AdamW
 
-TQDM_DISABLE = True
+
+def _env_flag(name, default):
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
+
+
+TQDM_DISABLE = _env_flag("DNLP_DISABLE_TQDM", False)
 
 
 # fix the random seed
@@ -210,6 +218,10 @@ def train_multitask(args):
             batch_size=args.batch_size,
             collate_fn=sts_dev_data.collate_fn,
         )
+        print(
+            f"STS train batches per epoch: {len(sts_train_dataloader)}; dev batches: {len(sts_dev_dataloader)}",
+            flush=True,
+        )
 
     # Init model
     config = {
@@ -223,11 +235,16 @@ def train_multitask(args):
     config = SimpleNamespace(**config)
 
     separator = "-" * 30
-    print(separator)
-    print("    BERT Model Configuration")
-    print(separator)
-    print(pformat({k: v for k, v in vars(args).items() if "csv" not in str(v)}))
-    print(separator)
+    print(separator, flush=True)
+    print("    BERT Model Configuration", flush=True)
+    print(separator, flush=True)
+    print(
+        pformat({k: v for k, v in vars(args).items() if "csv" not in str(v)}),
+        flush=True,
+    )
+    print(separator, flush=True)
+    print(f"Using device: {device}", flush=True)
+    print(f"Training task: {args.task}", flush=True)
 
     model = MultitaskBERT(config)
     model = model.to(device)
@@ -235,6 +252,8 @@ def train_multitask(args):
     lr = args.lr
     optimizer = AdamW(model.parameters(), lr=lr)
     best_dev_acc = float("-inf")
+
+    print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
 
     # Run for the specified number of epochs
     for epoch in range(args.epochs):
@@ -333,7 +352,8 @@ def train_multitask(args):
         }[args.task]
 
         print(
-            f"Epoch {epoch+1:02} ({args.task}): train loss :: {train_loss:.3f}, train :: {train_acc:.3f}, dev :: {dev_acc:.3f}"
+            f"Epoch {epoch+1:02} ({args.task}): train loss :: {train_loss:.3f}, train :: {train_acc:.3f}, dev :: {dev_acc:.3f}",
+            flush=True,
         )
 
         if dev_acc > best_dev_acc:
