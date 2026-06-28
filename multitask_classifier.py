@@ -69,6 +69,10 @@ class MultitaskBERT(nn.Module):
         # QQP
         self.paraphrase_classifier = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
+        # STS
+        self.dropout = nn.Dropout(config.hidden_dropout_prob)
+        # Sentiment: 5-class classifier on top of [CLS] (768-dim)
+        self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
 
     def forward(self, input_ids, attention_mask):
         """Takes a batch of sentences and produces embeddings for them."""
@@ -78,9 +82,8 @@ class MultitaskBERT(nn.Module):
         # Here, you can start by just returning the embeddings straight from BERT.
         # When thinking of improvements, you can later try modifying this
         # (e.g., by adding other layers).
-        ### TODO
-
-        return self.bert(input_ids, attention_mask)["pooler_output"]
+        outputs = self.bert(input_ids, attention_mask)
+        return outputs["pooler_output"]   # shape: (batch_size, 768)
 
     def predict_sentiment(self, input_ids, attention_mask):
         """
@@ -90,8 +93,10 @@ class MultitaskBERT(nn.Module):
         Thus, your output should contain 5 logits for each sentence.
         Dataset: SST
         """
-        ### TODO
-        raise NotImplementedError
+        pooled = self.forward(input_ids, attention_mask)   # (batch, 768)
+        pooled = self.dropout(pooled)
+        logits = self.sentiment_classifier(pooled)         # (batch, 5)
+        return logits
 
     def predict_paraphrase(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
         """
