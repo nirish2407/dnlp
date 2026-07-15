@@ -10,7 +10,7 @@ from tqdm import tqdm
 from transformers import AutoTokenizer, BartModel
 from sklearn.metrics import matthews_corrcoef
 from optimizer import AdamW
-
+import ast
 from sklearn.model_selection import train_test_split
 
 TQDM_DISABLE = False
@@ -63,61 +63,62 @@ def transform_data(dataset, max_length=512):
     # raise NotImplementedError
 
     tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+    sentence1 = dataset["sentence1"].tolist()
+    sentence2 = dataset["sentence2"].tolist()
 
-    # Extract sentences - use already tokenized/split if available, otherwise concatenate
-    sentence1 = dataset["sentence1"].astype(str).tolist()
-    sentence2 = dataset["sentence2"].astype(str).tolist()
-
-    #paired_sentences = list(zip(sentence1, sentence2))
-
-    # Tokenize the sentences
-    encoded = tokenizer(
+    # Tokenize as pairs
+    encoding = tokenizer(
         sentence1,
         sentence2,
-        padding=True,
+        padding="max_length",
         truncation=True,
         max_length=max_length,
-        return_tensors="pt"
+        return_tensors="pt",
     )
 
-    input_ids = encoded["input_ids"]
-    attention_mask = encoded["attention_mask"]
+    input_ids = encoding["input_ids"]
+    attention_mask = encoding["attention_mask"]
 
-    dropped_labels = {12, 19, 20, 23, 27}
-    valid_labels = [i for i in range(32) if i not in dropped_labels]
-    label_to_index = {label: idx for idx, label in enumerate(valid_labels)}
+    # Handle cases with and without labels
+    if "paraphrase_type_ids" in dataset.columns:
+        # These lables will be dropped
+        labels_to_drop = [12, 19, 20, 23, 27]
 
-    # Parse paraphrase_types column
-    if "paraphrase_types" in dataset.columns:
+        # Mapping from (1-31) label indices to new indices (0-25), we drop not needed labels
+        label_mapping = {}
+        current_label_idx = 0
+        for original_label in range(1, 32):  # Original labels 1 through 31
+            if original_label not in labels_to_drop:
+                label_mapping[original_label] = current_label_idx
+                current_label_idx += 1
+
+        # Convert str lists to actual lists
+        def parse_label(x):
+            if isinstance(x, str):
+                x = ast.literal_eval(x)
+            return x
+
+        label_lists = dataset["paraphrase_type_ids"].apply(parse_label)
         labels = []
-
-        for label_str in dataset["paraphrase_types"]:
-            binary = np.zeros(26)
-
-            if pd.isna(label_str):
-                labels.append(binary)
-                continue
-
-            if isinstance(label_str, str):
-                label_list = ast.literal_eval(label_str)
-            else:
-                label_list = label_str
-
-            for label in set(label_list):
-                if label in label_to_index:
-                    binary[label_to_index[label]] = 1
-
-            labels.append(binary)
+        for label_list in label_lists:
+            indices = [i for i in set(label_list) if i != 0 and i not in labels_to_drop]
+            bin_vec = [0] * 26  # 26 dim binary vector for each sample
+            for idx in indices:
+                mapped_idx = label_mapping[idx]  # Use our mapping to get the index of the label
+                bin_vec[mapped_idx] = 1
+            labels.append(bin_vec)
 
         labels = torch.tensor(labels, dtype=torch.float)
-
         tensor_dataset = TensorDataset(input_ids, attention_mask, labels)
-        dataloader = DataLoader(tensor_dataset, batch_size=8, shuffle=True)
+
     else:
         tensor_dataset = TensorDataset(input_ids, attention_mask)
-        dataloader = DataLoader(tensor_dataset, batch_size=8, shuffle=False)
 
-    return dataloader
+    shuffle = False
+    batch_size = 4
+    loader = DataLoader(tensor_dataset, batch_size=batch_size, shuffle=shuffle) 
+
+    return loader
 
 def train_model(model, train_data, dev_data, device):
     """
