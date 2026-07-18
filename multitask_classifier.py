@@ -68,8 +68,7 @@ class MultitaskBERT(nn.Module):
 
         # QQP
         self.paraphrase_classifier = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
-        self.dropout = nn.Dropout(config.hidden_dropout_prob)
-        # STS
+        # SST
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
         # Sentiment: 5-class classifier on top of [CLS] (768-dim)
         self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
