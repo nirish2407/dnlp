@@ -122,16 +122,11 @@ class MultitaskBERT(nn.Module):
         pool1 = out1['pooler_output']
         pool2 = out2['pooler_output']
 
-        # concatenate both representations
-        combined = torch.cat([pool1, pool2], dim=-1)
+        # cosine similarity directly measures semantic closeness
+        cos_sim = F.cosine_similarity(pool1, pool2, dim=-1)
 
-        # dropout + linear layer
-        combined = self.dropout(combined)
-        logits = self.similarity_linear(combined)
-
-        logits = torch.clamp(logits.squeeze(-1), min=0, max=5)
-
-        return logits.squeeze(-1)
+        # scale from (-1, 1) to (0, 5)
+        return (cos_sim + 1) * 2.5
 
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
