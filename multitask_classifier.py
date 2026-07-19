@@ -129,8 +129,7 @@ class MultitaskBERT(nn.Module):
         combined = self.dropout(combined)
         logits = self.similarity_linear(combined)
 
-        # scale output to 0-5 range
-        logits = torch.sigmoid(logits) * 5
+        logits = torch.clamp(logits.squeeze(-1), min=0, max=5)
 
         return logits.squeeze(-1)
 
