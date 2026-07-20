@@ -28,17 +28,10 @@ class BartWithClassifier(nn.Module):
         # Use the BartModel to obtain the last hidden state
         outputs = self.bart(input_ids=input_ids, attention_mask=attention_mask)
         last_hidden_state = outputs.last_hidden_state
-
-        # cls_output = last_hidden_state[:, 0, :]
-        # Mean pooling (ignore padding)
-        masked = last_hidden_state * attention_mask.unsqueeze(-1)
-        sum_hidden = masked.sum(dim=1)
-        lengths = attention_mask.sum(dim=1, keepdim=True)
-        pooled = sum_hidden / lengths.clamp(min=1e-9)   # avoid div by zero
+        cls_output = last_hidden_state[:, 0, :]
 
         # Add an additional fully connected layer to obtain the logits
-        # logits = self.classifier(cls_output)
-        logits = self.classifier(pooled)
+        logits = self.classifier(cls_output)
 
         # Return the probabilities
         probabilities = self.sigmoid(logits)
