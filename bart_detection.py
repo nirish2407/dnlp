@@ -22,7 +22,9 @@ class BartWithClassifier(nn.Module):
 
         self.bart = BartModel.from_pretrained("facebook/bart-large", local_files_only=True)
         self.classifier = nn.Linear(self.bart.config.hidden_size, num_labels)
-        self.sigmoid = nn.Sigmoid()
+        
+        # Remove the Sigmoid layer from the model
+        # self.sigmoid = nn.Sigmoid()
 
     def forward(self, input_ids, attention_mask=None):
         # Use the BartModel to obtain the last hidden state
@@ -33,10 +35,12 @@ class BartWithClassifier(nn.Module):
         # Add an additional fully connected layer to obtain the logits
         logits = self.classifier(cls_output)
 
+        # Remove the Sigmoid layer from the model
         # Return the probabilities
-        probabilities = self.sigmoid(logits)
-        return probabilities
+        # probabilities = self.sigmoid(logits)
+        # return probabilities
 
+        return logits
 
 def transform_data(dataset, max_length=512):
     """
@@ -213,9 +217,10 @@ def train_model(model, train_data, dev_data, device):
     # Using BCELoss because Sigmoid is already applied in the model
     # Binary Cross Entropy loss is used because this is a multi-label classification task.
     # Each of the 26 paraphrase types is treated as an independent binary prediction.
-    # Since the model already applies a Sigmoid activation to its outputs,
-    # BCELoss is appropriate instead of BCEWithLogitsLoss.
-    criterion = nn.BCELoss()
+    # Since the model already applies a Sigmoid activation to its outputs, BCELoss is appropriate instead of BCEWithLogitsLoss.
+    # criterion = nn.BCELoss()
+    # Remove the Sigmoid layer from the model and Replace the BCELoss with BCEWithLogitsLoss.
+    criterion = nn.BCEWithLogitsLoss()
 
     # Number of complete passes through the training dataset.
     # Using 5 epochs as suggested by the project baseline instructions
@@ -346,7 +351,12 @@ def test_model(model, test_data, test_ids, device):
             # The resulting tensor is converted to integers,
             # moved back to the CPU, transformed into a NumPy array,
             # and finally converted into a Python list.
-            preds = (outputs > 0.5).int().cpu().numpy()
+            # preds = (outputs > 0.5).int().cpu().numpy()
+            '''
+            probs = torch.sigmoid(outputs)
+            preds = (probs > 0.5).int()
+            '''
+            preds = (outputs > 0).int()
 
             # Append the predictions from the current batch to the
             # overall prediction list while preserving the original order.
@@ -382,7 +392,12 @@ def evaluate_model(model, test_data, device):
             attention_mask = attention_mask.to(device)
 
             outputs = model(input_ids=input_ids, attention_mask=attention_mask)
-            predicted_labels = (outputs > 0.5).int()
+            # predicted_labels = (outputs > 0.5).int()
+            '''
+            probs = torch.sigmoid(outputs)
+            predicted_labels = (probs > 0.5).int()
+            '''
+            predicted_labels = (outputs > 0).int()
 
             all_pred.append(predicted_labels)
             all_labels.append(labels)
