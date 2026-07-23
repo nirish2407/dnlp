@@ -208,7 +208,7 @@ def train_model(model, train_data, dev_data, device):
     # Initialize the AdamW optimizer.
     # AdamW is recommended for Transformer-based models because it decouples
     # weight decay from the gradient update, leading to better regularization.
-    optimizer = AdamW(model.parameters(), lr=1e-5)
+    optimizer = AdamW(model.parameters(), lr=1.5e-5)
     
     # Using BCELoss because Sigmoid is already applied in the model
     # Binary Cross Entropy loss is used because this is a multi-label classification task.
