@@ -10,7 +10,8 @@ from tqdm import tqdm
 from transformers import AutoTokenizer, BartModel
 from sklearn.metrics import matthews_corrcoef
 from optimizer import AdamW
-
+import ast
+from sklearn.model_selection import train_test_split
 
 TQDM_DISABLE = False
 
@@ -59,8 +60,136 @@ def transform_data(dataset, max_length=512):
     Return a DataLoader with the TensorDataset. You can choose a batch size of your
     choice.
     """
-    raise NotImplementedError
+    # raise NotImplementedError
 
+    # Load the pretrained BART tokenizer.
+    # local_files_only=True ensures that the tokenizer is loaded only from locally
+    # cached files (useful on GPU clusters (GWDG) without internet access).
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    # Keep shuffle disabled to preserve the original order of samples.
+    # This is especially important during prediction so that generated
+    # outputs correspond to the correct dataset IDs.
+    shuffle = False
+
+    # Number of sentence pairs processed simultaneously.
+    # Small batch size to reduce GPU memory usage.
+    batch_size = 4
+
+    # Extract both sentences from the dataframe and convert them into Python lists.
+    # Each element at the same index represents one sentence pair.
+    sentence1 = dataset["sentence1"].tolist()
+    sentence2 = dataset["sentence2"].tolist()
+
+    # Tokenize as pairs. Tokenize sentence pairs together.
+    # The tokenizer automatically inserts the required special tokens,
+    # pads every sequence to max_length, truncates longer sequences,
+    # and returns PyTorch tensors.
+    encoding = tokenizer(
+        sentence1,
+        sentence2,
+        padding="max_length",
+        truncation=True,
+        max_length=max_length,
+        return_tensors="pt",
+    )
+
+    # Tensor containing token ids that will be fed into BART.
+    input_ids = encoding["input_ids"]
+
+    # Attention mask indicates which tokens are real tokens (1) and which correspond to padding (0).
+    attention_mask = encoding["attention_mask"]
+
+    # Handle cases with and without labels
+    # Handle both training/validation datasets (with labels) and test datasets (without labels).
+    if "paraphrase_type_ids" in dataset.columns:
+
+        # These lables will be dropped
+        # These label IDs do not correspond to any valid paraphrase type according to the project specification,
+        # so they must be ignored.
+        labels_to_drop = [12, 19, 20, 23, 27]
+
+        # Mapping from (1-31) label indices to new indices (0-25), we drop not needed labels
+        # Create a mapping from the original label IDs (1-31) to new consecutive indices (0-25).
+        # Example:
+        # Original labels:
+        #   1,2,3,...,11,13,...,31
+        # become
+        #   0,1,2,...,10,11,...,25
+        label_mapping = {}
+        current_label_idx = 0
+
+        # Iterate through every possible original label.
+        for original_label in range(1, 32):  # Original labels 1 through 31
+            
+            # Ignore labels that should be removed.
+            if original_label not in labels_to_drop:
+                
+                # Store the new compact index.
+                label_mapping[original_label] = current_label_idx
+                
+                # Move to the next available binary position.
+                current_label_idx += 1
+
+        # Convert str lists to actual lists
+        # Dataset labels may already be Python lists or stored as strings
+        # such as "[6, 25, 29]".
+        # Convert string representations safely into actual Python lists.
+        def parse_label(x):
+            if isinstance(x, str):
+                x = ast.literal_eval(x)
+            return x
+
+        # Apply parsing to every row in the dataset.
+        label_lists = dataset["paraphrase_type_ids"].apply(parse_label)
+
+        # Store binary vectors for every training example.
+        labels = []
+
+        # Process each sentence pair independently.
+        for label_list in label_lists:
+
+            # Remove duplicate labels using set().
+            # Ignore label 0 (not a valid class).
+            # Remove labels specified by the project instructions.
+            indices = [i for i in set(label_list) if i != 0 and i not in labels_to_drop]
+
+            # Initialize a binary vector of length 26.
+            # Every position corresponds to one paraphrase type.
+            # Initially all labels are absent.
+            bin_vec = [0] * 26  # 26 dim binary vector for each sample
+
+            # Mark every existing paraphrase type.
+            for idx in indices:
+
+                # Convert original label ID into compact index.
+                mapped_idx = label_mapping[idx]  # Use our mapping to get the index of the label
+
+                # Set the corresponding class to 1,
+                # indicating that this paraphrase type exists.
+                bin_vec[mapped_idx] = 1
+
+            # Store this sample's multi-label binary representation.
+            labels.append(bin_vec)
+
+        # Convert the complete list of binary vectors into a PyTorch tensor.
+        # Float datatype is required for BCEWithLogitsLoss.
+        labels = torch.tensor(labels, dtype=torch.float)
+
+        # Combine inputs and labels into one dataset object.
+        tensor_dataset = TensorDataset(input_ids, attention_mask, labels)
+
+    else:
+
+        # Test dataset has no ground-truth labels.
+        # Store only model inputs.
+        tensor_dataset = TensorDataset(input_ids, attention_mask)
+
+    # Create the DataLoader that provides batches during training, validation, or inference.
+    loader = DataLoader(tensor_dataset, batch_size=batch_size, shuffle=shuffle) 
+
+    # Return the prepared DataLoader.
+    return loader
 
 def train_model(model, train_data, dev_data, device):
     """
@@ -74,9 +203,97 @@ def train_model(model, train_data, dev_data, device):
     Return the trained model.
     """
     ### TODO
-    raise NotImplementedError
+    # raise NotImplementedError
 
+    # Initialize the AdamW optimizer.
+    # AdamW is recommended for Transformer-based models because it decouples
+    # weight decay from the gradient update, leading to better regularization.
+    optimizer = AdamW(model.parameters(), lr=1.5e-5)
+    
+    # Using BCELoss because Sigmoid is already applied in the model
+    # Binary Cross Entropy loss is used because this is a multi-label classification task.
+    # Each of the 26 paraphrase types is treated as an independent binary prediction.
+    # Since the model already applies a Sigmoid activation to its outputs,
+    # BCELoss is appropriate instead of BCEWithLogitsLoss.
+    criterion = nn.BCELoss()
 
+    # Number of complete passes through the training dataset.
+    # Using 5 epochs as suggested by the project baseline instructions
+    epochs = 5
+
+    # Put the model into training mode.
+    # This enables training-specific layers such as Dropout.
+    model.train()
+
+    # Loop over all training epochs.
+    for epoch in range(epochs):
+
+        # Ensure the model is in training mode at the beginning of every epoch.
+        model.train()
+
+        # Variable used to accumulate the loss across all batches.
+        total_loss = 0
+
+        # Iterate through every mini-batch in the training dataset.
+        # tqdm provides a progress bar during training.
+        for batch in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", disable=TQDM_DISABLE):
+
+            # Unpack the batch into input tensors and target labels.            
+            input_ids, attention_mask, labels = batch
+
+            # Move all tensors from CPU to the selected device (GPU or CPU).
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+            labels = labels.to(device)
+
+            # Clear previously accumulated gradients.
+            # PyTorch accumulates gradients by default, so this step is required
+            # before every optimization step.
+            optimizer.zero_grad()
+
+            # Perform a forward pass through the BART model.
+            # The model returns one probability for each of the 26 paraphrase types.
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
+
+            # Compute the Binary Cross Entropy loss between the predicted
+            # probabilities and the ground-truth binary label vectors.
+            loss = criterion(outputs, labels)
+
+            # Perform backpropagation.
+            # Gradients of the loss with respect to every trainable parameter are computed automatically.
+            loss.backward()
+
+            # Update the model parameters using the optimizer.
+            optimizer.step()
+
+            # Accumulate the loss value for computing the average epoch loss.
+            total_loss += loss.item()
+
+        # Compute the average training loss over all batches.
+        avg_loss = total_loss / len(train_data)
+
+        # Evaluate model performance on the training dataset.
+        # This provides an indication of how well the model has learned the training examples.
+        train_acc, _ = evaluate_model(model, train_data, device)
+
+        # Evaluate model performance on the validation (development) dataset.
+        # The dev accuracy is useful for monitoring generalization and detecting overfitting during training.
+        dev_acc, _ = evaluate_model(model, dev_data, device)
+
+        # Display training statistics after each epoch.
+        print(
+            f"Epoch {epoch+1}: "
+            f"Loss={avg_loss:.4f}, "
+            f"Train Acc={train_acc:.4f}, "
+            f"Dev Acc={dev_acc:.4f}"
+        )
+
+    # Return the fully trained model so it can later be evaluated
+    # or used to generate predictions on the test dataset.
+    return model
 
 def test_model(model, test_data, test_ids, device):
     """
@@ -87,7 +304,66 @@ def test_model(model, test_data, test_ids, device):
     """
     ### TODO
 
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    # Switch the model to evaluation mode.
+    # This disables training-specific operations such as Dropout and BatchNorm updates,
+    # ensuring deterministic predictions during inference.
+    model.eval()
+
+    # Store the predicted binary vectors for every sentence pair.
+    predictions = []
+
+    # Disable gradient computation during inference.
+    # This reduces memory consumption and speeds up prediction since
+    # gradients are not needed when the model is only making predictions.
+    with torch.no_grad():
+
+        # Iterate through every batch in the test dataset.
+        # tqdm displays a progress bar while processing the batches.
+        for batch in tqdm(test_data, desc="Testing", disable=TQDM_DISABLE):
+            
+            # Each batch from the test set contains only the model inputs.
+            # Unlike the training set, no labels are available.
+            input_ids, attention_mask = batch
+
+            # Move the input tensors to the selected device (GPU or CPU).
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+
+            # Perform a forward pass through the trained model.
+            # The model returns a probability (after Sigmoid activation) for each of the 26 paraphrase types.
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
+
+            # Convert predicted probabilities into binary predictions.
+            # A threshold of 0.5 is used:
+            #   probability > 0.5  -> predicted as present (1)
+            #   probability <= 0.5 -> predicted as absent (0)
+            #
+            # The resulting tensor is converted to integers,
+            # moved back to the CPU, transformed into a NumPy array,
+            # and finally converted into a Python list.
+            preds = (outputs > 0.5).int().cpu().numpy()
+
+            # Append the predictions from the current batch to the
+            # overall prediction list while preserving the original order.
+            predictions.extend(preds.tolist())
+
+    # Create the final submission DataFrame.
+    #
+    # The "id" column contains the original example identifiers from the test set.
+    # The "Predicted_Paraphrase_Types" column contains a binary vector of length 26
+    # representing the predicted paraphrase types for each sentence pair.
+    df = pd.DataFrame({
+        "id": test_ids,
+        "Predicted_Paraphrase_Types": predictions
+    })
+
+    # Return the DataFrame so it can be saved as a CSV file
+    return df
 
 
 def evaluate_model(model, test_data, device):
@@ -165,7 +441,42 @@ def finetune_paraphrase_detection(args):
 
     # TODO You might do a split of the train data into train/validation set here
     # (or in the csv files directly)
+
+    # ------------------------------------------------------------
+    # Method 1 (Used): Split train into train/dev (80/20)
+    # ------------------------------------------------------------
+    # Split the original training dataset into:
+    #   - 80% training data
+    #   - 20% development (validation) data
+    #
+    # random_state ensures that the split is reproducible,
+    # producing exactly the same train/dev partition every run.
+    train_dataset, dev_dataset = train_test_split(
+        train_dataset,
+        test_size=0.2,
+        random_state=args.seed
+    )
+
+    # ------------------------------------------------------------
+    # Method 2 (Alternative)
+    # ------------------------------------------------------------
+    # Randomly sample 80% of the dataset for training,
+    # then use the remaining 20% as validation.
+    #train_dataset = train_dataset.sample(frac=0.8, random_state=args.seed)
+    #dev_dataset = train_dataset.drop(train_split.index)
+
+    # ------------------------------------------------------------
+    # Method 3 (Alternative)
+    # ------------------------------------------------------------
+    # Shuffle the dataset first, then manually split it
+    # according to an 80/20 ratio.
+    #split_idx = int(0.8 * len(train_dataset))
+    #train_df = train_dataset.sample(frac=1, random_state=args.seed).reset_index(drop=True) # Shuffle
+    #dev_dataset = train_df.iloc[split_idx:]
+    #train_dataset = train_df.iloc[:split_idx]    
+
     train_data = transform_data(train_dataset)
+    dev_data = transform_data(dev_dataset)
     test_data = transform_data(test_dataset)
 
     print(f"Loaded {len(train_dataset)} training samples.")

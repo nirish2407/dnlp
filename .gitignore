@@ -3,7 +3,7 @@
 *.pt
 *.pyc
 *.zip
-*output*
+
 logdir
 models
 slurm_files

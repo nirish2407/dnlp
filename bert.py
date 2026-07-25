@@ -64,10 +64,6 @@ class BertSelfAttention(nn.Module):
         context = context.view(bs, seq_len, self.all_head_size)
 
         return context
-        # Normalize the scores.
-        # Multiply the attention scores to the value and get back V'.
-        # Next, we need to concat multi-heads and recover the original shape
-        # [bs, seq_len, num_attention_heads * attention_head_size = hidden_size].
 
     def forward(self, hidden_states, attention_mask):
         """
@@ -120,8 +116,6 @@ class BertLayer(nn.Module):
         output = ln_layer(output)
 
         return output
-        # Hint: Remember that BERT applies dropout to the output of each sub-layer,
-        # before it is added to the sub-layer input and normalized.
 
     def forward(self, hidden_states, attention_mask):
         """

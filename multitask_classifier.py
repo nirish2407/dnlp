@@ -23,16 +23,8 @@ from datasets import (
 from evaluation import model_eval_multitask, test_model_multitask
 from optimizer import AdamW
 
-
-def _env_flag(name, default):
-    value = os.environ.get(name)
-    if value is None:
-        return default
-    return value.lower() in {"1", "true", "yes", "on"}
-
-
 # Allow disabling tqdm progress bars via environment variable (useful on cluster)
-TQDM_DISABLE = _env_flag("DNLP_DISABLE_TQDM", False)
+TQDM_DISABLE = False
 
 
 # Fix the random seed for reproducibility
@@ -75,18 +67,18 @@ class MultitaskBERT(nn.Module):
             elif config.option == "finetune":
                 param.requires_grad = True
 
+        # QQP — binary paraphrase classifier on concatenated embeddings
+        self.paraphrase_classifier = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
         # Shared dropout layer used across tasks
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
-
-        # Task-specific linear layers
-        self.similarity_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)   # STS: concat of two embeddings
-        self.sentiment_linear = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)  # SST: 5-class
-        self.paraphrase_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)   # QQP: binary classification
+        # SST — 5-class sentiment classifier on top of [CLS] token (768-dim)
+        self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
 
     def forward(self, input_ids, attention_mask):
         """Takes a batch of sentences and produces embeddings for them."""
+        # Returns pooler_output (CLS token representation) directly as a tensor
         outputs = self.bert(input_ids, attention_mask)
-        return outputs
+        return outputs["pooler_output"]   # shape: (batch_size, 768)
 
     def predict_sentiment(self, input_ids, attention_mask):
         """
@@ -97,9 +89,10 @@ class MultitaskBERT(nn.Module):
         Dataset: SST
         """
         # Encode sentence and apply dropout before classification
-        out = self.forward(input_ids, attention_mask)
-        pooled = self.dropout(out['pooler_output'])
-        return self.sentiment_linear(pooled)
+        pooled = self.forward(input_ids, attention_mask)   # (batch, 768)
+        pooled = self.dropout(pooled)
+        logits = self.sentiment_classifier(pooled)         # (batch, 5)
+        return logits
 
     def predict_paraphrase(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
         """
@@ -108,11 +101,11 @@ class MultitaskBERT(nn.Module):
         during evaluation, and handled as a logit by the appropriate loss function.
         Dataset: Quora
         """
-        # Encode both sentences independently and concatenate their representations
-        out1 = self.forward(input_ids_1, attention_mask_1)['pooler_output']
-        out2 = self.forward(input_ids_2, attention_mask_2)['pooler_output']
-        combined = torch.cat([out1, out2], dim=-1)
-        return self.paraphrase_linear(self.dropout(combined))
+        # Encode both sentences independently, apply dropout, concatenate and classify
+        emb1 = self.dropout(self.forward(input_ids_1, attention_mask_1))
+        emb2 = self.dropout(self.forward(input_ids_2, attention_mask_2))
+        combined = torch.cat([emb1, emb2], dim=-1)
+        return self.paraphrase_classifier(combined)
 
     def predict_similarity(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
         """
@@ -121,13 +114,9 @@ class MultitaskBERT(nn.Module):
         it will be handled as a logit by the appropriate loss function.
         Dataset: STS
         """
-        # Encode both sentences through BERT
-        out1 = self.forward(input_ids_1, attention_mask_1)
-        out2 = self.forward(input_ids_2, attention_mask_2)
-
-        # Extract CLS token representation (pooler_output) for each sentence
-        pool1 = out1['pooler_output']
-        pool2 = out2['pooler_output']
+        # Encode both sentences through BERT — forward() returns pooler_output directly
+        pool1 = self.forward(input_ids_1, attention_mask_1)
+        pool2 = self.forward(input_ids_2, attention_mask_2)
 
         # Compute cosine similarity between sentence embeddings.
         # More principled than a linear layer for similarity tasks
@@ -228,6 +217,19 @@ def train_multitask(args):
             flush=True,
         )
 
+    # QQP dataset — paraphrase detection (implemented by teammate)
+    if args.task == "qqp" or args.task == "multitask":
+        quora_train_data = SentencePairDataset(quora_train_data, args)
+        quora_dev_data = SentencePairDataset(quora_dev_data, args)
+        quora_train_dataloader = DataLoader(
+            quora_train_data, shuffle=True, batch_size=args.batch_size,
+            collate_fn=quora_train_data.collate_fn,
+        )
+        quora_dev_dataloader = DataLoader(
+            quora_dev_data, shuffle=False, batch_size=args.batch_size,
+            collate_fn=quora_dev_data.collate_fn,
+        )
+
     # Model config
     config = {
         "hidden_dropout_prob": args.hidden_dropout_prob,
@@ -315,10 +317,25 @@ def train_multitask(args):
                 train_loss += loss.item()
                 num_batches += 1
 
+        # QQP training — binary cross entropy loss for paraphrase detection
         if args.task == "qqp" or args.task == "multitask":
-            # Trains the model on the qqp dataset
-            ### TODO - teammate implements this
-            pass
+            for batch in tqdm(quora_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE):
+                b_ids1, b_mask1, b_ids2, b_mask2, b_labels = (
+                    batch["token_ids_1"].to(device),
+                    batch["attention_mask_1"].to(device),
+                    batch["token_ids_2"].to(device),
+                    batch["attention_mask_2"].to(device),
+                    batch["labels"].to(device),
+                )
+                optimizer.zero_grad()
+                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2)
+                loss = F.binary_cross_entropy_with_logits(
+                    logits.squeeze(), b_labels.float().squeeze()
+                )
+                loss.backward()
+                optimizer.step()
+                train_loss += loss.item()
+                num_batches += 1
 
         if args.task == "etpc" or args.task == "multitask":
             # Trains the model on the etpc dataset
