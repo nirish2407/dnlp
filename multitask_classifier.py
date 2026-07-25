@@ -31,10 +31,11 @@ def _env_flag(name, default):
     return value.lower() in {"1", "true", "yes", "on"}
 
 
+# Allow disabling tqdm progress bars via environment variable (useful on cluster)
 TQDM_DISABLE = _env_flag("DNLP_DISABLE_TQDM", False)
 
 
-# fix the random seed
+# Fix the random seed for reproducibility
 def seed_everything(seed=11711):
     random.seed(seed)
     np.random.seed(seed)
@@ -62,21 +63,25 @@ class MultitaskBERT(nn.Module):
     def __init__(self, config):
         super(MultitaskBERT, self).__init__()
 
-        # You will want to add layers here to perform the downstream tasks.
-        # Pretrain mode does not require updating bert parameters.
+        # Load pre-trained BERT model
         self.bert = BertModel.from_pretrained(
             "bert-base-uncased", local_files_only=config.local_files_only
         )
+
+        # Freeze BERT parameters for pretraining, unfreeze for finetuning
         for param in self.bert.parameters():
             if config.option == "pretrain":
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
 
+        # Shared dropout layer used across tasks
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
-        self.similarity_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
-        self.sentiment_linear = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
-        self.paraphrase_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
+
+        # Task-specific linear layers
+        self.similarity_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)   # STS: concat of two embeddings
+        self.sentiment_linear = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)  # SST: 5-class
+        self.paraphrase_linear = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)   # QQP: binary classification
 
     def forward(self, input_ids, attention_mask):
         """Takes a batch of sentences and produces embeddings for them."""
@@ -91,6 +96,7 @@ class MultitaskBERT(nn.Module):
         Thus, your output should contain 5 logits for each sentence.
         Dataset: SST
         """
+        # Encode sentence and apply dropout before classification
         out = self.forward(input_ids, attention_mask)
         pooled = self.dropout(out['pooler_output'])
         return self.sentiment_linear(pooled)
@@ -102,6 +108,7 @@ class MultitaskBERT(nn.Module):
         during evaluation, and handled as a logit by the appropriate loss function.
         Dataset: Quora
         """
+        # Encode both sentences independently and concatenate their representations
         out1 = self.forward(input_ids_1, attention_mask_1)['pooler_output']
         out2 = self.forward(input_ids_2, attention_mask_2)['pooler_output']
         combined = torch.cat([out1, out2], dim=-1)
@@ -114,18 +121,20 @@ class MultitaskBERT(nn.Module):
         it will be handled as a logit by the appropriate loss function.
         Dataset: STS
         """
-        # get BERT output for both sentences
+        # Encode both sentences through BERT
         out1 = self.forward(input_ids_1, attention_mask_1)
         out2 = self.forward(input_ids_2, attention_mask_2)
 
-        # take pooler output (CLS token) for each
+        # Extract CLS token representation (pooler_output) for each sentence
         pool1 = out1['pooler_output']
         pool2 = out2['pooler_output']
 
-        # cosine similarity directly measures semantic closeness
+        # Compute cosine similarity between sentence embeddings.
+        # More principled than a linear layer for similarity tasks
+        # as it directly measures the angular distance between vectors.
         cos_sim = F.cosine_similarity(pool1, pool2, dim=-1)
 
-        # scale from (-1, 1) to (0, 5)
+        # Scale output from (-1, 1) to (0, 5) to match the STS label range
         return (cos_sim + 1) * 2.5
 
     def predict_paraphrase_types(
@@ -160,7 +169,7 @@ def save_model(model, optimizer, args, config, filepath):
 def train_multitask(args):
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
 
-    # Load data
+    # Load all datasets (train and dev splits)
     sst_train_data, _, quora_train_data, sts_train_data, etpc_train_data = load_multitask_data(
         args.sst_train, args.quora_train, args.sts_train, args.etpc_train, split="train"
     )
@@ -168,6 +177,7 @@ def train_multitask(args):
         args.sst_dev, args.quora_dev, args.sts_dev, args.etpc_dev, split="train"
     )
 
+    # Initialize all dataloaders as None — only relevant ones will be set below
     sst_train_dataloader = None
     sst_dev_dataloader = None
     quora_train_dataloader = None
@@ -177,7 +187,7 @@ def train_multitask(args):
     etpc_train_dataloader = None
     etpc_dev_dataloader = None
 
-    # SST dataset
+    # SST dataset — sentiment classification
     if args.task == "sst" or args.task == "multitask":
         sst_train_data = SentenceClassificationDataset(sst_train_data, args)
         sst_dev_data = SentenceClassificationDataset(sst_dev_data, args)
@@ -195,8 +205,9 @@ def train_multitask(args):
             collate_fn=sst_dev_data.collate_fn,
         )
 
-    # STS dataset
+    # STS dataset — semantic textual similarity (regression task)
     if args.task == "sts" or args.task == "multitask":
+        # isRegression=True ensures labels are treated as floats not class indices
         sts_train_data = SentencePairDataset(sts_train_data, args, isRegression=True)
         sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
 
@@ -217,7 +228,7 @@ def train_multitask(args):
             flush=True,
         )
 
-    # Init model
+    # Model config
     config = {
         "hidden_dropout_prob": args.hidden_dropout_prob,
         "hidden_size": BERT_HIDDEN_SIZE,
@@ -249,12 +260,13 @@ def train_multitask(args):
 
     print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
 
-    # Run for the specified number of epochs
+    # Training loop
     for epoch in range(args.epochs):
         model.train()
         train_loss = 0
         num_batches = 0
 
+        # SST training — cross entropy loss for 5-class sentiment classification
         if args.task == "sst" or args.task == "multitask":
             for batch in tqdm(
                 sst_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
@@ -279,6 +291,7 @@ def train_multitask(args):
                 train_loss += loss.item()
                 num_batches += 1
 
+        # STS training — MSE loss for regression (predicting similarity score 0-5)
         if args.task == "sts" or args.task == "multitask":
             for batch in tqdm(
                 sts_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
@@ -293,6 +306,7 @@ def train_multitask(args):
                 logits = model.predict_similarity(
                     b_ids_1, b_mask_1, b_ids_2, b_mask_2
                 )
+                # MSE loss since STS is a regression task
                 loss = F.mse_loss(logits, b_labels)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
@@ -313,6 +327,7 @@ def train_multitask(args):
 
         train_loss = train_loss / num_batches
 
+        # Evaluate on train and dev sets after each epoch
         quora_train_acc, _, _, sst_train_acc, _, _, sts_train_corr, _, _, etpc_train_acc, _, _ = (
             model_eval_multitask(
                 sst_train_dataloader,
@@ -337,6 +352,7 @@ def train_multitask(args):
             )
         )
 
+        # Select the relevant metric for the current task
         train_acc, dev_acc = {
             "sst": (sst_train_acc, sst_dev_acc),
             "sts": (sts_train_corr, sts_dev_corr),
@@ -350,6 +366,7 @@ def train_multitask(args):
             flush=True,
         )
 
+        # Save model checkpoint if dev performance improved
         if dev_acc > best_dev_acc:
             best_dev_acc = dev_acc
             save_model(model, optimizer, args, config, args.filepath)
@@ -414,7 +431,7 @@ def get_args():
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
 
-    # Output paths
+    # Output paths for predictions
     parser.add_argument(
         "--sst_dev_out",
         type=str,
@@ -508,10 +525,14 @@ def get_args():
 
 if __name__ == "__main__":
     args = get_args()
+    # Filepath for saving the best model checkpoint
     args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"
+
+    # Create output directories if they don't exist
     os.makedirs("models", exist_ok=True)
     os.makedirs("predictions/bert", exist_ok=True)
     os.makedirs("predictions/bert/multitask", exist_ok=True)
+
     seed_everything(args.seed)
     train_multitask(args)
     test_model(args)
