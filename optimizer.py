@@ -99,9 +99,6 @@ class AdamW(Optimizer):
 
                 # 4- After that main gradient-based update, update again using weight decay
                 #    (incorporating the learning rate again).
-
-                # 4- After that main gradient-based update, update again using weight decay
-                #    (incorporating the learning rate again).
                 if weight_decay > 0.0:
                     p.data.add_(p.data, alpha=-alpha * weight_decay)
                 # raise NotImplementedError
