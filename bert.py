@@ -221,10 +221,12 @@ class BertModel(BertPreTrainedModel):
 
         return embeddings
 
-    def encode(self, hidden_states, attention_mask):
+    def encode(self, hidden_states, attention_mask, output_hidden_states=False):
         """
         hidden_states: the output from the embedding layer [batch_size, seq_len, hidden_size]
         attention_mask: [batch_size, seq_len]
+        output_hidden_states: if True, also return the output of every bert_layer
+            (not just the last one) as a list of [batch_size, seq_len, hidden_size] tensors
         """
         # get the extended attention mask for self attention
         # returns extended_attention_mask of [batch_size, 1, 1, seq_len]
@@ -233,27 +235,45 @@ class BertModel(BertPreTrainedModel):
             attention_mask, self.dtype
         )
 
+        # collect the output of every layer when requested, leaving the
+        # default path (used by predict_sentiment/predict_paraphrase/predict_paraphrase_types) untouched
+        all_hidden_states = [] if output_hidden_states else None
+
         # pass the hidden states through the encoder layers
         for i, layer_module in enumerate(self.bert_layers):
             # feed the encoding from the last bert_layer to the next
             hidden_states = layer_module(hidden_states, extended_attention_mask)
+            if output_hidden_states:
+                all_hidden_states.append(hidden_states)
 
+        if output_hidden_states:
+            return hidden_states, all_hidden_states
         return hidden_states
 
-    def forward(self, input_ids, attention_mask):
+    def forward(self, input_ids, attention_mask, output_hidden_states=False):
         """
         input_ids: [batch_size, seq_len], seq_len is the max length of the batch
         attention_mask: same size as input_ids, 1 represents non-padding tokens, 0 represents padding tokens
+        output_hidden_states: if True, the returned dict also contains a "hidden_states" key
+            with the output of all 12 bert layers, for layer-wise analysis
         """
         # get the embedding for each input token
         embedding_output = self.embed(input_ids=input_ids)
 
         # feed to a transformer (a stack of BertLayers)
-        sequence_output = self.encode(embedding_output, attention_mask=attention_mask)
+        if output_hidden_states:
+            sequence_output, all_hidden_states = self.encode(
+                embedding_output, attention_mask=attention_mask, output_hidden_states=True
+            )
+        else:
+            sequence_output = self.encode(embedding_output, attention_mask=attention_mask)
 
         # get cls token hidden state
         first_tk = sequence_output[:, 0]
         first_tk = self.pooler_dense(first_tk)
         first_tk = self.pooler_af(first_tk)
 
-        return {"last_hidden_state": sequence_output, "pooler_output": first_tk}
+        outputs = {"last_hidden_state": sequence_output, "pooler_output": first_tk}
+        if output_hidden_states:
+            outputs["hidden_states"] = all_hidden_states
+        return outputs
