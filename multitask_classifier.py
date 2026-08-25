@@ -42,6 +42,24 @@ BERT_HIDDEN_SIZE = 768
 N_SENTIMENT_CLASSES = 5
 
 
+def masked_mean_pool(hidden_states, attention_mask):
+    """
+    Averages token representations over the sequence, ignoring padding.
+
+    hidden_states: [batch, seq_len, hidden_size]
+    attention_mask: [batch, seq_len], 1 for real tokens, 0 for padding
+    returns: [batch, hidden_size]
+
+    Module level rather than a method so the analysis scripts can import it and
+    read a checkpoint with exactly the pooling it was trained with.
+    """
+    mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)  # [batch, seq_len, 1]
+    summed = (hidden_states * mask).sum(dim=1)                   # [batch, hidden_size]
+    # clamp guards the all-padding edge case, which would otherwise divide by 0
+    counts = mask.sum(dim=1).clamp(min=1e-9)                     # [batch, 1]
+    return summed / counts
+
+
 class MultitaskBERT(nn.Module):
     """
     This module should use BERT for these tasks:
@@ -114,9 +132,14 @@ class MultitaskBERT(nn.Module):
         it will be handled as a logit by the appropriate loss function.
         Dataset: STS
         """
-        # Encode both sentences through BERT — forward() returns pooler_output directly
-        pool1 = self.forward(input_ids_1, attention_mask_1)
-        pool2 = self.forward(input_ids_2, attention_mask_2)
+        # Mean pooling over the token states, rather than forward()'s pooler_output.
+        # The layer-wise pooling study found mean pooling beats [CLS]/pooler at
+        # every one of the 12 layers, so this is the readout the similarity head
+        # is trained against. The other task heads still use forward().
+        out1 = self.bert(input_ids_1, attention_mask_1)
+        out2 = self.bert(input_ids_2, attention_mask_2)
+        pool1 = masked_mean_pool(out1["last_hidden_state"], attention_mask_1)
+        pool2 = masked_mean_pool(out2["last_hidden_state"], attention_mask_2)
 
         # Compute cosine similarity between sentence embeddings.
         # More principled than a linear layer for similarity tasks
@@ -534,6 +557,12 @@ def get_args():
         help="learning rate, default lr for 'pretrain': 1e-3, 'finetune': 1e-5",
         default=1e-3 if args.option == "pretrain" else 1e-5,
     )
+    parser.add_argument(
+        "--run_name",
+        type=str,
+        help="optional suffix for the checkpoint filename, to keep runs separate",
+        default="",
+    )
     parser.add_argument("--local_files_only", action="store_true")
 
     args = parser.parse_args()
@@ -543,7 +572,11 @@ def get_args():
 if __name__ == "__main__":
     args = get_args()
     # Filepath for saving the best model checkpoint
-    args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"
+    # Empty --run_name reproduces the original path exactly.
+    run_suffix = f"-{args.run_name}" if args.run_name else ""
+    args.filepath = (
+        f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}{run_suffix}.pt"
+    )
 
     # Create output directories if they don't exist
     os.makedirs("models", exist_ok=True)
