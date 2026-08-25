@@ -73,10 +73,17 @@ class MultitaskBERT(nn.Module):
     def __init__(self, config):
         super(MultitaskBERT, self).__init__()
 
-        # Load pre-trained BERT model
-        self.bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=config.local_files_only
-        )
+        # Load pre-trained BERT model.
+        # config.hidden_dropout_prob is MultitaskBERT's own dropout (self.dropout,
+        # used by the classifier heads) and does NOT reach BERT's internal layers --
+        # those read hidden_dropout_prob off the pretrained BertConfig, which ships
+        # 0.1. bert_dropout, when set, overrides that; left as None the pretrained
+        # value is kept, so existing behaviour is unchanged.
+        bert_kwargs = {"local_files_only": config.local_files_only}
+        bert_dropout = getattr(config, "bert_dropout", None)
+        if bert_dropout is not None:
+            bert_kwargs["hidden_dropout_prob"] = bert_dropout
+        self.bert = BertModel.from_pretrained("bert-base-uncased", **bert_kwargs)
 
         # Freeze BERT parameters for pretraining, unfreeze for finetuning
         for param in self.bert.parameters():
@@ -84,6 +91,22 @@ class MultitaskBERT(nn.Module):
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
+
+        # Optionally freeze the embeddings and the lowest N transformer blocks.
+        # The layer-wise study found layers 1-3 barely move under STS finetuning
+        # (Pearson .099->.106, .145->.169, .119->.155), so their parameters are
+        # mostly capacity available for memorisation. 0 keeps every layer trainable.
+        freeze_layers = getattr(config, "freeze_bert_layers", 0)
+        if config.option == "finetune" and freeze_layers > 0:
+            for module in (
+                self.bert.word_embedding, self.bert.pos_embedding,
+                self.bert.tk_type_embedding, self.bert.embed_layer_norm,
+            ):
+                for param in module.parameters():
+                    param.requires_grad = False
+            for layer in self.bert.bert_layers[:freeze_layers]:
+                for param in layer.parameters():
+                    param.requires_grad = False
 
         # QQP — binary paraphrase classifier on concatenated embeddings
         self.paraphrase_classifier = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
@@ -260,6 +283,8 @@ def train_multitask(args):
         "data_dir": ".",
         "option": args.option,
         "local_files_only": args.local_files_only,
+        "bert_dropout": args.bert_dropout,
+        "freeze_bert_layers": args.freeze_bert_layers,
     }
 
     config = SimpleNamespace(**config)
@@ -280,10 +305,21 @@ def train_multitask(args):
     model = model.to(device)
 
     lr = args.lr
-    optimizer = AdamW(model.parameters(), lr=lr)
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    num_frozen = sum(1 for p in model.parameters() if not p.requires_grad)
+    print(
+        f"Trainable parameter tensors: {len(trainable)} "
+        f"({sum(p.numel() for p in trainable):,} params); frozen tensors: {num_frozen}",
+        flush=True,
+    )
+    optimizer = AdamW(trainable, lr=lr, weight_decay=args.weight_decay)
     best_dev_acc = float("-inf")
+    best_epoch = 0
+    epochs_without_improvement = 0
 
     print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
+    if args.patience > 0:
+        print(f"Early stopping enabled: patience={args.patience} epochs.", flush=True)
 
     # Training loop
     for epoch in range(args.epochs):
@@ -310,7 +346,7 @@ def train_multitask(args):
                 logits = model.predict_sentiment(b_ids, b_mask)
                 loss = F.cross_entropy(logits, b_labels.view(-1))
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
 
                 train_loss += loss.item()
@@ -334,7 +370,7 @@ def train_multitask(args):
                 # MSE loss since STS is a regression task
                 loss = F.mse_loss(logits, b_labels)
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
 
                 train_loss += loss.item()
@@ -409,7 +445,26 @@ def train_multitask(args):
         # Save model checkpoint if dev performance improved
         if dev_acc > best_dev_acc:
             best_dev_acc = dev_acc
+            best_epoch = epoch + 1
+            epochs_without_improvement = 0
             save_model(model, optimizer, args, config, args.filepath)
+        else:
+            epochs_without_improvement += 1
+            # patience=0 disables early stopping, which is the original behaviour:
+            # every epoch runs and the best checkpoint is kept regardless.
+            if args.patience > 0 and epochs_without_improvement >= args.patience:
+                print(
+                    f"Early stopping after epoch {epoch + 1}: no dev improvement in "
+                    f"{epochs_without_improvement} epoch(s).",
+                    flush=True,
+                )
+                break
+
+    print(
+        f"Best dev {args.task} score: {best_dev_acc:.4f} at epoch {best_epoch:02} "
+        f"(checkpoint: {args.filepath})",
+        flush=True,
+    )
 
 
 def test_model(args):
@@ -556,6 +611,32 @@ def get_args():
         type=float,
         help="learning rate, default lr for 'pretrain': 1e-3, 'finetune': 1e-5",
         default=1e-3 if args.option == "pretrain" else 1e-5,
+    )
+    parser.add_argument(
+        "--bert_dropout",
+        type=float,
+        help="override BERT's internal hidden_dropout_prob (pretrained default: 0.1). "
+             "Unlike --hidden_dropout_prob this actually reaches the transformer blocks.",
+        default=None,
+    )
+    parser.add_argument(
+        "--weight_decay",
+        type=float,
+        help="decoupled weight decay for AdamW (default 0.0, i.e. plain Adam)",
+        default=0.0,
+    )
+    parser.add_argument(
+        "--freeze_bert_layers",
+        type=int,
+        help="freeze the embeddings and the lowest N transformer blocks (0 = train all)",
+        default=0,
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        help="stop after this many epochs without dev improvement (0 = disabled, "
+             "run all epochs and keep the best checkpoint)",
+        default=0,
     )
     parser.add_argument(
         "--run_name",
