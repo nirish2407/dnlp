@@ -1,12 +1,23 @@
 # DNLP SS26 Final Project
 
-This is the starting code for the default final project for the Deep Learning for Natural Language Processing course at the University of Göttingen. You can find the handout [here](https://docs.google.com/document/d/14hAIDegtagTLyy7P5524_r9DJKanK-Tr/edit)
+This repository contains our project for the **Deep Learning for Natural Language Processing (DNLP)** course at the University of Göttingen. The project is based on the official course handout, which can be found [here](https://docs.google.com/document/d/1pZiPDbcUVhU9ODeMUI_lXZKQWSsxr7GO/edit).
 
-In this project, you will implement some important components of the BERT model to better understanding its architecture.
-You will then use the embeddings produced by your BERT model on three downstream tasks: sentiment classification, paraphrase detection and semantic similarity.
+The project focuses on implementing and improving Transformer-based models for several Natural Language Processing tasks. We work with both **BERT** and **BART** and evaluate them on multiple downstream tasks.
 
-After finishing the BERT implementation, you will have a simple model that simultaneously performs the three tasks.
-You will then implement extensions to improve on top of this baseline.
+For the BERT-based tasks, we address:
+- Sentiment classification (SST)
+- Paraphrase detection (QQP)
+- Semantic textual similarity (STS)
+
+For the BART-based tasks, we address:
+- ETPC paraphrase-type detection
+- ETPC paraphrase generation
+
+In addition to the required tasks, we have also implemented and evaluated the two optional BONUS tasks specified in the project:
+- minBERT Paraphrase-Type Detection
+- Multitask Classification (Single model jointly on QQP, SST, and STS)
+
+The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
 
 ## Setup instructions
 
