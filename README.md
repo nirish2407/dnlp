@@ -1,12 +1,27 @@
 # DNLP SS26 Final Project
 
-This is the starting code for the default final project for the Deep Learning for Natural Language Processing course at the University of Göttingen. You can find the handout [here](https://docs.google.com/document/d/14hAIDegtagTLyy7P5524_r9DJKanK-Tr/edit)
+This repository contains our project for the **Deep Learning for Natural Language Processing (DNLP)** course at the University of Göttingen. The project is based on the official course handout, which can be found [here](https://docs.google.com/document/d/1pZiPDbcUVhU9ODeMUI_lXZKQWSsxr7GO/edit).
 
-In this project, you will implement some important components of the BERT model to better understanding its architecture.
-You will then use the embeddings produced by your BERT model on three downstream tasks: sentiment classification, paraphrase detection and semantic similarity.
+The project focuses on implementing and improving Transformer-based models for several Natural Language Processing tasks. We work with both **BERT** and **BART** and evaluate them on multiple downstream tasks.
 
-After finishing the BERT implementation, you will have a simple model that simultaneously performs the three tasks.
-You will then implement extensions to improve on top of this baseline.
+For the BERT-based tasks, we address:
+- Sentiment classification (SST)
+- Paraphrase detection (QQP)
+- Semantic textual similarity (STS)
+
+For the BART-based tasks, we address:
+- ETPC paraphrase-type detection
+- ETPC paraphrase generation
+
+In addition to the required tasks, we have also implemented and evaluated the two optional **BONUS** tasks specified in the project:
+
+- **minBERT Paraphrase-Type Detection:** We implemented paraphrase-type detection using minBERT, established a baseline, and developed an improvement to enhance its performance. We also compare the performance of minBERT with BART on the ETPC paraphrase-type detection task. :contentReference[oaicite:1]{index=1}
+
+- **Multitask Classification:** We trained a single multitask model jointly on **QQP, SST, and STS**, investigated cross-task interactions and performance trade-offs, and implemented an improvement to enhance the overall multitask performance. We compare the multitask model with models trained individually on each task and analyze how training on one dataset affects performance on the other tasks.
+
+The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
+
+The goal of this project is not only to obtain strong performance, but also to provide a systematic evaluation and analysis of the implemented methods and improvements.
 
 ## Setup instructions
 
