@@ -104,7 +104,67 @@ The provided project pipeline can be executed with:
 python bart_detection.py
 ```
 
-## Baseline Explanation
+## 4.3) Baseline Implementation
+
+The baseline implementation uses a pretrained **BART-large** encoder followed by a linear classification layer. The model is fine-tuned on the **Extended Paraphrase Typology Corpus (ETPC)**.
+
+### 4.3.1) Model Configuration
+
+| Parameter               | Configuration                              |
+| ----------------------- | ------------------------------------------ |
+| Pretrained model        |  facebook/bart-large                       |
+| Transformer             | BART-large                                 |
+| Task                    | Multi-label paraphrase type classification |
+| Number of labels        | 26                                         |
+| Classification layer    | Linear                                     |
+| Output Activation       | Sigmoid                                    |
+| Maximum sequence length | 512                                        |
+| Batch size              | 4                                          |
+| Optimizer               | AdamW                                      |
+| Learning rate           | 1.5e-5                                     |
+| Loss function           | Binary Cross Entropy                       |
+| Number of epochs        | 5                                          |
+| Prediction threshold    | 0.5                                        |
+| Dataset                 | ETPC                                       |
+| Train/Development split | 80/20                                      |
+| Training samples        | 2,184                                      |
+| Input Representation    | Sentence pair                              |
+| DataLoader Shuffle      | False                                      |
+| Random seed             | 11711                                      |
+
+### 4.3.2) Training Procedure
+
+The model is trained for **5 epochs**.
+
+For every batch, the following steps are performed:
+
+1. Load a batch of sentence pairs.
+2. Clear the previous gradients.
+3. Perform a forward pass through BART.
+4. Generate 26 output probabilities.
+5. Calculate BCE loss.
+6. Perform backpropagation.
+7. Update model parameters using AdamW.
+
+After every epoch, the **training loss**, **training accuracy**, and **development accuracy** are calculated.
+
+### 4.3.3) Prediction Procedure
+
+After training, the model is switched to **evaluation mode**.
+
+For each sentence pair:
+
+1. The model generates **26 probabilities**.
+2. A threshold of **0.5** converts probabilities into binary predictions.
+3. Predictions are assigned as:
+   - \> 0.5 → 1
+   - ≤ 0.5 → 0
+
+Example output:
+
+```text
+[0, 1, 0, 0, 1, 0, ..., 1, 0]
+```
 
 ## Methodology (Improvements)
 
