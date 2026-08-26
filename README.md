@@ -14,10 +14,8 @@ For the BART-based tasks, we address:
 - ETPC paraphrase generation
 
 In addition to the required tasks, we have also implemented and evaluated the two optional **BONUS** tasks specified in the project:
-
-- **minBERT Paraphrase-Type Detection:** We implemented paraphrase-type detection using minBERT, established a baseline, and developed an improvement to enhance its performance. We also compare the performance of minBERT with BART on the ETPC paraphrase-type detection task. :contentReference[oaicite:1]{index=1}
-
-- **Multitask Classification:** We trained a single multitask model jointly on **QQP, SST, and STS**, investigated cross-task interactions and performance trade-offs, and implemented an improvement to enhance the overall multitask performance. We compare the multitask model with models trained individually on each task and analyze how training on one dataset affects performance on the other tasks.
+- minBERT Paraphrase-Type Detection
+- Multitask Classification (Single model jointly on QQP, SST, and STS)
 
 The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
 
