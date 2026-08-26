@@ -52,9 +52,57 @@ Please refer to the project description for a through explanation of the project
 
 # 4) Bart Paraphrase Type Detection
 
-## Task Description
+## 4.1) Task Description
 
-## Setup Instructions
+**Paraphrase Type Detection** task asks **which specific linguistic changes make one sentence a paraphrase of the other**. A sentence pair may contain **multiple paraphrase types simultaneously**, making this a more challenging problem than binary paraphrase detection.
+
+Given two sentences:
+
+- **Sentence 1:** the original sentence
+- **Sentence 2:** its paraphrase
+
+the model must determine **which paraphrase types occur between them**.
+
+The **Extended Paraphrase Typology Corpus (ETPC)** defines **26 fine-grained paraphrase types**, organized into six higher-level groups. A sentence pair may contain multiple paraphrase types from below simultaneously.
+
+| # | Paraphrase Type | Higher-Level Group | Description |
+|---:|---|---|---|
+| 1 | Derivational Changes | Morphology-based changes | Changes involving derivational morphology. |
+| 2 | Inflectional Changes | Morphology-based changes | Changes involving inflectional morphology. |
+| 3 | Modal Verb Changes | Morphology-based changes | Changes involving modal verbs. |
+| 4 | Spelling Changes | Lexicon-based changes | Changes in spelling while preserving the intended meaning. |
+| 5 | Change of Format | Lexicon-based changes | Changes in the textual/formatted representation. |
+| 6 | Same Polarity Substitution (contextual) | Lexicon-based changes | Context-dependent substitution with the same polarity. |
+| 7 | Same Polarity Substitution (habitual) | Lexicon-based changes | Conventional/habitual substitution with the same polarity. |
+| 8 | Same Polarity Substitution (named ent.) | Lexicon-based changes | Substitution involving named entities while preserving polarity. |
+| 9 | Converse Substitution | Lexico-syntactic based changes | Reversing the semantic roles of an action, e.g. subject/object reversal. |
+| 10 | Opposite Polarity Substitution (contextual) | Lexico-syntactic based changes | Context-dependent substitution with opposite polarity. |
+| 11 | Opposite Polarity Substitution (habitual) | Lexico-syntactic based changes | Conventional/habitual substitution with opposite polarity. |
+| 12 | Synthetic/analytic substitution | Lexico-syntactic based changes | Replacing a synthetic expression with an analytic expression, or vice versa. |
+| 13 | Coordination Changes | Syntax-based changes | Changes in coordination structures. |
+| 14 | Diathesis Alternation | Syntax-based changes | Changes in the grammatical realization of semantic roles, e.g. active/passive alternation. |
+| 15 | Ellipsis | Syntax-based changes | Omitting information that can be recovered from context. |
+| 16 | Negation Switching | Syntax-based changes | Switching between affirmative and negative constructions. |
+| 17 | Subordination and Nesting Changes | Syntax-based changes | Changes in subordination or syntactic nesting. |
+| 18 | Direct/Indirect Style Alternations | Discourse-based changes | Changes between direct and indirect styles. |
+| 19 | Punctuation Changes | Discourse-based changes | Changes in punctuation. |
+| 20 | Syntax/Discourse Structure Changes | Discourse-based changes | Changes affecting syntactic or discourse-level organization. |
+| 21 | Entailment | Extremes | One expression entails another. |
+| 22 | Identity | Extremes | The corresponding expression remains essentially identical. |
+| 23 | Non-paraphrase | Extremes | The two expressions do not constitute a paraphrase. |
+| 24 | Addition/Deletion | Others | Addition or deletion of textual content. |
+| 25 | Change of Order | Others | Reordering of words, phrases, or larger units. |
+| 26 | Semantic-based | Others | A semantic change that does not fall into the other specific categories. |
+
+The project uses the **Extended Paraphrase Typology Corpus (ETPC)**, which contains 3,900 sentence pairs annotated with the above **26 fine-grained paraphrase types**.
+
+## 4.2) Training and Execution
+
+The provided project pipeline can be executed with:
+
+```bash
+python bart_detection.py
+```
 
 ## Baseline Explanation
 
