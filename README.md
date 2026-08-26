@@ -50,7 +50,25 @@ The repository contains our implementations, training and evaluation procedures,
 
 Please refer to the project description for a through explanation of the project and its parts.
 
-### Acknowledgement
+# 4) Bart Paraphrase Type Detection
+
+## Task Description
+
+## Setup Instructions
+
+## Baseline Explanation
+
+## Methodology (Improvements)
+
+## Experiments
+
+## Results
+
+## Visualizations
+
+## References
+
+# Acknowledgement
 
 The project description, partial implementation, and scripts were adapted from the default final project for the Stanford [CS 224N class](https://web.stanford.edu/class/cs224n/) developed by Gabriel Poesia, John, Hewitt, Amelie Byun, John Cho, and their (large) team (Thank you!)
 
