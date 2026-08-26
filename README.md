@@ -13,13 +13,11 @@ For the BART-based tasks, we address:
 - ETPC paraphrase-type detection
 - ETPC paraphrase generation
 
-In addition to the required tasks, we have also implemented and evaluated the two optional **BONUS** tasks specified in the project:
+In addition to the required tasks, we have also implemented and evaluated the two optional BONUS tasks specified in the project:
 - minBERT Paraphrase-Type Detection
 - Multitask Classification (Single model jointly on QQP, SST, and STS)
 
 The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
-
-The goal of this project is not only to obtain strong performance, but also to provide a systematic evaluation and analysis of the implemented methods and improvements.
 
 ## Setup instructions
 
