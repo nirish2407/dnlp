@@ -4,12 +4,12 @@ This repository contains our project for the **Deep Learning for Natural Languag
 
 The project focuses on implementing and improving Transformer-based models for several Natural Language Processing tasks. We work with both **BERT** and **BART** and evaluate them on multiple downstream tasks.
 
-For the BERT-based tasks, we address:
+For the **BERT**-based tasks, we address:
 - Sentiment classification (SST)
 - Paraphrase detection (QQP)
 - Semantic textual similarity (STS)
 
-For the BART-based tasks, we address:
+For the **BART**-based tasks, we address:
 - ETPC paraphrase-type detection
 - ETPC paraphrase generation
 
@@ -18,6 +18,25 @@ In addition to the required tasks, we have also implemented and evaluated the tw
 - Multitask Classification (Single model jointly on QQP, SST, and STS)
 
 The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
+
+# Group Name: Attention Is All You Need
+
+-   **Group name:** Attention Is All You Need
+    
+-   **Group code:** G05
+
+-   **Group repository:** https://github.com/nirish2407/dnlp
+    
+-   **Tutor responsible:** 	Tolga Ermis
+    
+-   **Group team leader:** Nirish Samant
+    
+-   **Group members:**
+    - Ajay Singh Dhillon
+    - Mahmoud Abdellahi
+    - Mohammad Hasnain Imtiyazali Sayyed
+    - Nirish Samant
+    - Praveen Babu Geddada
 
 ## Setup instructions
 
