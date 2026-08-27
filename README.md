@@ -200,6 +200,19 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 
 **Motivation:** The motivation for adding a learning-rate scheduler is to make BART fine-tuning more stable and effective. Instead of keeping the learning rate fixed, a warm-up gradually increases it at the start, while linear decay reduces it as training progresses. This can help prevent unstable updates, improve convergence, and potentially lead to better validation performance.
 
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3220 | 0.9070 | 0.0194 | 0.9031 | 0.0148 | New best |
+| 2 | 0.2562 | 0.9128 | 0.0688 | 0.9071 | 0.0532 | New best |
+| 3 | 0.2347 | 0.9214 | 0.1506 | 0.9108 | 0.0922 | New best |
+| 4 | 0.2070 | 0.9346 | 0.3005 | 0.9113 | 0.1481 | New best |
+| 5 | 0.1767 | 0.9489 | 0.4374 | 0.9090 | 0.1586 | New best |
+| 6 | 0.1468 | 0.9609 | 0.5243 | 0.9104 | 0.1821 | New best |
+| 7 | 0.1248 | 0.9701 | 0.5919 | 0.9091 | 0.1859 | New best |
+| 8 | 0.1063 | 0.9778 | 0.6595 | 0.9112 | 0.2034 | New best |
+| 9 | 0.0929 | 0.9818 | 0.6912 | 0.9115 | **0.2168** | **New best** |
+| 10 | 0.0844 | 0.9838 | 0.6941 | 0.9093 | 0.1879 | No improvement (1/2) |
+
 ### 4.5.3) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
