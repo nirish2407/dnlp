@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 from tqdm import tqdm
-from transformers import AutoTokenizer, BartModel
+from transformers import AutoTokenizer, BartModel, get_linear_schedule_with_warmup
 from sklearn.metrics import matthews_corrcoef
 from optimizer import AdamW
 import ast
@@ -193,23 +193,33 @@ def transform_data(dataset, max_length=512):
 
 def train_model(model, train_data, dev_data, device):
     """
-    Train the model. You can use any training loop you want. We recommend starting with
-    AdamW as your optimizer. You can take a look at the SST training loop for reference.
-    Think about your loss function and the number of epochs you want to train for.
-    You can also use the evaluate_model function to evaluate the
-    model on the dev set. Print the training loss, training accuracy, and dev accuracy at
-    the end of each epoch.
+    Train the model with early stopping based on development Macro MCC.
 
-    Return the trained model.
+    The model checkpoint with the highest development MCC is saved and restored before returning
+    the trained model.
     """
-    ### TODO
-    # raise NotImplementedError
+
+    # Number of complete passes through the training dataset.
+    epochs = 10
 
     # Initialize the AdamW optimizer.
     # AdamW is recommended for Transformer-based models because it decouples
     # weight decay from the gradient update, leading to better regularization.
     optimizer = AdamW(model.parameters(), lr=1.5e-5)
-    
+
+    # Total number of training steps
+    total_steps = len(train_data) * epochs
+
+    # Use warmup_ratio of the training steps for warm-up
+    warmup_steps = int(0.10 * total_steps)
+
+    # Linear warm-up followed by linear learning-rate decay
+    scheduler = get_linear_schedule_with_warmup(
+        optimizer,
+        num_warmup_steps=warmup_steps,
+        num_training_steps=total_steps
+    )
+
     # Using BCELoss because Sigmoid is already applied in the model
     # Binary Cross Entropy loss is used because this is a multi-label classification task.
     # Each of the 26 paraphrase types is treated as an independent binary prediction.
@@ -217,9 +227,18 @@ def train_model(model, train_data, dev_data, device):
     # BCELoss is appropriate instead of BCEWithLogitsLoss.
     criterion = nn.BCELoss()
 
-    # Number of complete passes through the training dataset.
-    # Using 5 epochs as suggested by the project baseline instructions
-    epochs = 5
+    # Number of consecutive epochs without improvement
+    # before training is stopped.
+    patience = 2
+
+    # Track the best development MCC seen so far
+    best_dev_mcc = -float("inf")
+
+    # Count epochs since the last improvement.
+    epochs_without_improvement = 0
+
+    # Path where the best model will be saved.
+    best_model_path = "best_paraphrase_detection_bart_model.pt"
 
     # Put the model into training mode.
     # This enables training-specific layers such as Dropout.
@@ -269,6 +288,9 @@ def train_model(model, train_data, dev_data, device):
             # Update the model parameters using the optimizer.
             optimizer.step()
 
+            # Update the learning rate according to the scheduler.
+            scheduler.step()
+
             # Accumulate the loss value for computing the average epoch loss.
             total_loss += loss.item()
 
@@ -277,19 +299,77 @@ def train_model(model, train_data, dev_data, device):
 
         # Evaluate model performance on the training dataset.
         # This provides an indication of how well the model has learned the training examples.
-        train_acc, _ = evaluate_model(model, train_data, device)
+        train_acc, train_mcc = evaluate_model(model, train_data, device)
 
         # Evaluate model performance on the validation (development) dataset.
         # The dev accuracy is useful for monitoring generalization and detecting overfitting during training.
-        dev_acc, _ = evaluate_model(model, dev_data, device)
+        dev_acc, dev_mcc = evaluate_model(model, dev_data, device)
 
         # Display training statistics after each epoch.
         print(
             f"Epoch {epoch+1}: "
             f"Loss={avg_loss:.4f}, "
             f"Train Acc={train_acc:.4f}, "
-            f"Dev Acc={dev_acc:.4f}"
+            f"Train MCC={train_mcc:.4f}, "
+            f"Dev Acc={dev_acc:.4f}, "
+            f"Dev MCC={dev_mcc:.4f}"
         )
+
+        # --------------------------------------------------
+        # Check whether this is the best model so far
+        # --------------------------------------------------
+
+        if dev_mcc > best_dev_mcc:
+
+            best_dev_mcc = dev_mcc
+            epochs_without_improvement = 0
+
+            # Save the model with the best development MCC.
+            torch.save(
+                model.state_dict(),
+                best_model_path
+            )
+
+            print(
+                f"  -> New best Dev MCC: {best_dev_mcc:.4f}"
+            )
+
+        else:
+
+            epochs_without_improvement += 1
+
+            print(
+                f"  -> No improvement in Dev MCC "
+                f"({epochs_without_improvement}/{patience})"
+            )
+
+        # --------------------------------------------------
+        # Early stopping
+        # --------------------------------------------------
+
+        if epochs_without_improvement >= patience:
+
+            print(
+                f"Early stopping triggered after "
+                f"{epoch + 1} epochs."
+            )
+
+            break
+
+    # ------------------------------------------------------
+    # Restore the best model
+    # ------------------------------------------------------
+
+    print(
+        f"Restoring best model with Dev MCC={best_dev_mcc:.4f}"
+    )
+
+    model.load_state_dict(
+        torch.load(
+            best_model_path,
+            map_location=device
+        )
+    )
 
     # Return the fully trained model so it can later be evaluated
     # or used to generate predictions on the test dataset.
