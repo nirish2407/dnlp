@@ -10,37 +10,53 @@ similarity to expose information it currently misses) is worth pursuing at
 all: if representations contain nothing beyond word overlap for this task,
 there is nothing non-lexical left to distill.
 
-For each (layer, pooling, checkpoint) combination we report three things:
+For each (layer, pooling, checkpoint) combination we report:
   1. cos_vs_gold / cos_vs_lexical: how well raw cosine similarity at that
-     representation correlates with the gold score, and with the lexical
-     overlap baseline itself (answers "is this layer just recomputing word
-     overlap?").
-  2. plain probe: a Ridge-regularized linear probe on [u, v, |u-v|],
-     fit on STS TRAIN, evaluated on STS DEV, predicting the raw gold score.
-     This is the total linearly-decodable signal.
-  3. residual probe: gold ~ lexical_overlap is fit on TRAIN (ordinary least
-     squares); the same fitted line is used to residualize both TRAIN and
-     DEV gold scores. The linear probe is then fit on TRAIN to predict the
-     TRAIN residual, and evaluated on the DEV residual. This isolates the
-     part of human similarity judgment that word overlap cannot explain.
+     representation correlates with the gold score, and with the canonical
+     lexical floor (content-word Jaccard, from lexical_baseline_check.py) --
+     answers "is this layer just recomputing word overlap?".
+  2. plain probe: a Ridge-regularized linear probe on [u, v, |u-v|], fit on
+     STS TRAIN, evaluated on STS TRAIN (fit split) and STS DEV, predicting
+     the raw gold score. This is the total linearly-decodable signal. Both
+     splits are reported, plus the gap, so overfitting is visible.
+  3. residual probe: a lexical model is fit on TRAIN only and used to
+     residualize gold on both splits; the linear probe is then fit on TRAIN
+     to predict the TRAIN residual and evaluated on TRAIN and DEV residuals.
+     This isolates the part of human similarity judgment the lexical model
+     cannot explain. Two residualization targets are available
+     (--residualize_against):
+       - content_word (default): OLS on the single content-word Jaccard
+         feature. A single weak feature, so this produces an UPPER BOUND on
+         non-lexical signal, not a measurement -- a lot of lexical signal a
+         richer model would catch is left inside the "residual".
+       - full_lexical: RidgeCV on a 9-feature lexical model (Jaccard,
+         token-F1, IDF-weighted overlap, content-word Jaccard, length ratio,
+         character 4-gram Jaccard, a number-mismatch flag, intersection
+         size, length difference). Still technically an upper bound (no
+         finite feature set proves the ceiling), but a substantially tighter
+         one: this feature set alone reaches ~0.70 Pearson against gold on
+         this dataset, matching the best BERT readout measured anywhere in
+         this project.
 
-Three checkpoints are compared: pretrained bert-base-uncased, the finetuned
-STS checkpoint, and a RANDOMLY INITIALIZED BertModel (same architecture, no
-training at all). The random-init run is a control: if its probe scores are
-close to the pretrained/finetuned probes, that means the probe is partly
-exploiting its own capacity in a high-dimensional space rather than reading
-real information out of the representation, and the other results must be
+Five checkpoints are compared via --checkpoints: two data-free controls
+(random_init, pretrained) and three trained models (part1, meanpool, tunedC).
+The random-init run is a control: if its probe scores are close to the
+trained checkpoints' probes, that means the probe is partly exploiting its
+own capacity in a high-dimensional space rather than reading real
+information out of the representation, and the other results must be
 discounted accordingly.
 
-Both Pearson and Spearman are reported; Spearman is the primary metric
-throughout, per standard STS practice.
+Both Pearson and Spearman are reported everywhere; Spearman is the primary
+metric in plots and single-number summaries, per standard STS practice.
 """
 
 import argparse
 import itertools
 import json
+import math
 import os
-import string
+import re
+from collections import Counter
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -50,71 +66,110 @@ from scipy.stats import pearsonr, spearmanr
 from sklearn.linear_model import LinearRegression, RidgeCV
 from sklearn.preprocessing import StandardScaler
 
-from base_bert import BertPreTrainedModel
-from bert import BertModel
-from config import BertConfig
-from pooling_geometry_analysis import POOLING_METHODS, encode_all_layers_pooled, load_sentences
+from lexical_baseline_check import content_word_jaccard
+from pooling_geometry_analysis import (
+    CHECKPOINT_TAGS,
+    POOLING_METHODS,
+    encode_all_layers_pooled,
+    load_bert_for_tag,
+    load_sentences,
+)
 from tokenizer import BertTokenizer
 
 NUM_LAYERS = 12
 ALPHAS = np.logspace(-2, 4, 13)
+RESIDUALIZATION_TARGETS = ("content_word", "full_lexical")
 
-# Standard NLTK-style English stopword list (hardcoded to avoid a new dependency).
-STOPWORDS = {
-    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
-    "in", "on", "at", "to", "of", "for", "with", "as", "by", "and", "or",
-    "but", "if", "it", "its", "this", "that", "these", "those", "he", "she",
-    "his", "her", "they", "their", "them", "i", "you", "we", "who", "what",
-    "which", "there", "here", "do", "does", "did", "has", "have", "had",
-    "will", "would", "can", "could", "should", "shall", "may", "might",
-    "not", "no", "so", "than", "then", "too", "very", "s", "t", "d", "ll",
-    "m", "re", "ve", "y",
-}
-PUNCT = set(string.punctuation)
+_TOKEN_RE = re.compile(r"[a-z0-9']+")
 
 
-def content_word_jaccard(sent1, sent2):
-    """Jaccard overlap over lowercased tokens, excluding stopwords and punctuation."""
-    words1 = {w for w in sent1.split() if w not in PUNCT and w not in STOPWORDS}
-    words2 = {w for w in sent2.split() if w not in PUNCT and w not in STOPWORDS}
-    if not words1 and not words2:
-        return 1.0
-    if not words1 or not words2:
-        return 0.0
-    return len(words1 & words2) / len(words1 | words2)
+def _tok(sent):
+    return _TOKEN_RE.findall(sent.lower())
 
 
-def load_bert_model(args, device):
-    """Returns a BertModel: randomly initialized, raw pretrained, or loaded from a checkpoint."""
-    if args.random_init:
-        config, _ = BertConfig.from_pretrained(
-            "bert-base-uncased", local_files_only=args.local_files_only, return_unused_kwargs=True
+def _char_ngrams(sent, n=4):
+    s = sent.lower()
+    return {s[i : i + n] for i in range(max(1, len(s) - n + 1))}
+
+
+class FullLexicalFeaturizer:
+    """
+    9-feature lexical model: Jaccard, token-F1, IDF-weighted overlap,
+    content-word Jaccard, length ratio, character 4-gram Jaccard, a
+    number-mismatch flag, intersection size, and absolute length difference.
+    IDF is estimated on TRAIN sentences only (never dev), matching every
+    other unsupervised statistic in this project's analysis scripts.
+    """
+
+    def __init__(self, train_rows):
+        docs = [_tok(r[s]) for r in train_rows for s in (0, 1)]
+        df = Counter()
+        for d in docs:
+            df.update(set(d))
+        n_docs = len(docs)
+        self.default_idf = math.log(n_docs) if n_docs else 0.0
+        self.idf = {w: math.log(n_docs / (1 + c)) for w, c in df.items()}
+
+    def _idf_of(self, w):
+        return self.idf.get(w, self.default_idf)
+
+    def features(self, sent1, sent2):
+        a, b = _tok(sent1), _tok(sent2)
+        set_a, set_b = set(a), set(b)
+        inter, union = set_a & set_b, set_a | set_b
+
+        jaccard = len(inter) / max(1, len(union))
+        token_f1 = 2 * len(inter) / max(1, len(set_a) + len(set_b))
+        idf_weighted = sum(self._idf_of(w) for w in inter) / max(
+            1e-9, sum(self._idf_of(w) for w in union)
         )
-        # BertPreTrainedModel.from_pretrained normally sets this dynamically; we're
-        # bypassing that path on purpose (to skip loading pretrained weights), so set
-        # it ourselves -- BertPreTrainedModel.__init__ reads config.name_or_path.
-        config.name_or_path = "bert-base-uncased-random-init"
-        bert = BertModel(config)  # BertModel.__init__ already calls self.init_weights()
-    elif args.pretrained_only:
-        bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=args.local_files_only
-        )
+        cw_jaccard = content_word_jaccard(sent1, sent2)
+        length_ratio = min(len(a), len(b)) / max(1, max(len(a), len(b)))
+        cg1, cg2 = _char_ngrams(sent1), _char_ngrams(sent2)
+        char_ngram_jaccard = len(cg1 & cg2) / max(1, len(cg1 | cg2))
+        nums1 = {w for w in a if w.replace(".", "").isdigit()}
+        nums2 = {w for w in b if w.replace(".", "").isdigit()}
+        number_mismatch = 1.0 if (nums1 or nums2) and nums1 != nums2 else 0.0
+
+        return [
+            jaccard, token_f1, idf_weighted, cw_jaccard, length_ratio,
+            char_ngram_jaccard, number_mismatch, len(inter), abs(len(a) - len(b)),
+        ]
+
+    def transform(self, rows):
+        return np.array([self.features(r[0], r[1]) for r in rows])
+
+
+def fit_residualization_target(target, train_rows, dev_rows, y_train, y_dev):
+    """
+    Returns (residual_train, residual_dev, lex_dev_scores, lex_pearson, lex_spearman)
+    for the requested residualization target. lex_dev_scores/pearson/spearman are
+    always the single content-word Jaccard vs gold (used for the cos_vs_lexical
+    diagnostic regardless of which target residualizes the probe), since that is
+    the canonical, checkpoint-independent lexical floor this project reports
+    everywhere else.
+    """
+    lex_dev_scores = np.array([content_word_jaccard(r[0], r[1]) for r in dev_rows])
+    lex_pearson, _ = pearsonr(lex_dev_scores, y_dev)
+    lex_spearman, _ = spearmanr(lex_dev_scores, y_dev)
+
+    if target == "content_word":
+        lex_train_scores = np.array([content_word_jaccard(r[0], r[1]) for r in train_rows])
+        regressor = LinearRegression().fit(lex_train_scores.reshape(-1, 1), y_train)
+        residual_train = y_train - regressor.predict(lex_train_scores.reshape(-1, 1))
+        residual_dev = y_dev - regressor.predict(lex_dev_scores.reshape(-1, 1))
+    elif target == "full_lexical":
+        featurizer = FullLexicalFeaturizer(train_rows)
+        X_train = featurizer.transform(train_rows)
+        X_dev = featurizer.transform(dev_rows)
+        scaler = StandardScaler().fit(X_train)
+        regressor = RidgeCV(alphas=ALPHAS).fit(scaler.transform(X_train), y_train)
+        residual_train = y_train - regressor.predict(scaler.transform(X_train))
+        residual_dev = y_dev - regressor.predict(scaler.transform(X_dev))
     else:
-        # Only load the "bert.*" weights: task-specific classifier heads are
-        # irrelevant here and their layer names differ across MultitaskBERT versions.
-        saved = torch.load(args.checkpoint, map_location=device)
-        config = saved["model_config"]
-        bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=config.local_files_only
-        )
-        bert_state_dict = {
-            k[len("bert."):]: v for k, v in saved["model"].items() if k.startswith("bert.")
-        }
-        bert.load_state_dict(bert_state_dict)
+        raise ValueError(f"Unknown residualize_against target: {target!r}")
 
-    bert = bert.to(device)
-    bert.eval()
-    return bert
+    return residual_train, residual_dev, float(lex_pearson), float(lex_spearman)
 
 
 def build_probe_features(u, v):
@@ -123,37 +178,35 @@ def build_probe_features(u, v):
     return torch.cat([u, v, diff], dim=-1).numpy()
 
 
-def run_analysis(args, device):
+def run_analysis_for_tag(tag, args, device):
     tokenizer = BertTokenizer.from_pretrained(
         "bert-base-uncased", local_files_only=args.local_files_only
     )
-    bert = load_bert_model(args, device)
+    bert, meta = load_bert_for_tag(tag, device, args.local_files_only)
 
     train_rows = load_sentences(args.sts_train, with_labels=True)
     dev_rows = load_sentences(args.sts_dev, with_labels=True)
     y_train = np.array([r[2] for r in train_rows])
     y_dev = np.array([r[2] for r in dev_rows])
 
-    lex_train = np.array([content_word_jaccard(r[0], r[1]) for r in train_rows])
+    residual_train, residual_dev, lex_pearson, lex_spearman = fit_residualization_target(
+        args.residualize_against, train_rows, dev_rows, y_train, y_dev
+    )
     lex_dev = np.array([content_word_jaccard(r[0], r[1]) for r in dev_rows])
+    print(
+        f"[{tag}] Canonical lexical floor (content-word Jaccard) vs gold (dev): "
+        f"pearson={lex_pearson:.4f} spearman={lex_spearman:.4f}"
+    )
+    print(f"[{tag}] Residualizing against: {args.residualize_against}")
 
-    lex_pearson, _ = pearsonr(lex_dev, y_dev)
-    lex_spearman, _ = spearmanr(lex_dev, y_dev)
-    print(f"Content-word lexical overlap vs gold (dev): pearson={lex_pearson:.4f} spearman={lex_spearman:.4f}")
-
-    # Fit gold ~ lexical_overlap on TRAIN only; residualize both splits with that fit.
-    lex_regressor = LinearRegression().fit(lex_train.reshape(-1, 1), y_train)
-    residual_train = y_train - lex_regressor.predict(lex_train.reshape(-1, 1))
-    residual_dev = y_dev - lex_regressor.predict(lex_dev.reshape(-1, 1))
-
-    print(f"Encoding {len(train_rows)} STS train pairs...")
+    print(f"[{tag}] Encoding {len(train_rows)} STS train pairs...")
     train_sent1_pooled = encode_all_layers_pooled(
         bert, [r[0] for r in train_rows], tokenizer, device, args.batch_size
     )
     train_sent2_pooled = encode_all_layers_pooled(
         bert, [r[1] for r in train_rows], tokenizer, device, args.batch_size
     )
-    print(f"Encoding {len(dev_rows)} STS dev pairs...")
+    print(f"[{tag}] Encoding {len(dev_rows)} STS dev pairs...")
     dev_sent1_pooled = encode_all_layers_pooled(
         bert, [r[0] for r in dev_rows], tokenizer, device, args.batch_size
     )
@@ -161,17 +214,12 @@ def run_analysis(args, device):
         bert, [r[1] for r in dev_rows], tokenizer, device, args.batch_size
     )
 
-    results = {
-        "lexical_overlap_pearson": float(lex_pearson),
-        "lexical_overlap_spearman": float(lex_spearman),
-        "grid": {},
-    }
-
+    grid = {}
     for layer, method in itertools.product(range(NUM_LAYERS), POOLING_METHODS):
         u_train, v_train = train_sent1_pooled[(layer, method)], train_sent2_pooled[(layer, method)]
         u_dev, v_dev = dev_sent1_pooled[(layer, method)], dev_sent2_pooled[(layer, method)]
 
-        # raw cosine similarity: vs gold, and vs the lexical overlap baseline itself
+        # raw cosine similarity: vs gold, and vs the canonical lexical floor
         cos_dev = F.cosine_similarity(u_dev, v_dev, dim=-1).numpy()
         cos_vs_gold_p, _ = pearsonr(cos_dev, y_dev)
         cos_vs_gold_s, _ = spearmanr(cos_dev, y_dev)
@@ -185,36 +233,87 @@ def run_analysis(args, device):
         X_train_scaled = scaler.transform(X_train)
         X_dev_scaled = scaler.transform(X_dev)
 
-        # plain probe: predict raw gold
+        # plain probe: predict raw gold. Train AND dev reported, so overfitting
+        # (a large train-dev gap) is visible rather than implicit.
         plain_probe = RidgeCV(alphas=ALPHAS).fit(X_train_scaled, y_train)
-        plain_preds = plain_probe.predict(X_dev_scaled)
-        plain_p, _ = pearsonr(plain_preds, y_dev)
-        plain_s, _ = spearmanr(plain_preds, y_dev)
+        plain_train_preds = plain_probe.predict(X_train_scaled)
+        plain_dev_preds = plain_probe.predict(X_dev_scaled)
+        plain_train_p, _ = pearsonr(plain_train_preds, y_train)
+        plain_train_s, _ = spearmanr(plain_train_preds, y_train)
+        plain_dev_p, _ = pearsonr(plain_dev_preds, y_dev)
+        plain_dev_s, _ = spearmanr(plain_dev_preds, y_dev)
 
-        # residual probe: predict the part gold that lexical overlap cannot explain
+        # residual probe: predict the part of gold the lexical model cannot explain
         residual_probe = RidgeCV(alphas=ALPHAS).fit(X_train_scaled, residual_train)
-        residual_preds = residual_probe.predict(X_dev_scaled)
-        residual_p, _ = pearsonr(residual_preds, residual_dev)
-        residual_s, _ = spearmanr(residual_preds, residual_dev)
+        residual_train_preds = residual_probe.predict(X_train_scaled)
+        residual_dev_preds = residual_probe.predict(X_dev_scaled)
+        residual_train_p, _ = pearsonr(residual_train_preds, residual_train)
+        residual_train_s, _ = spearmanr(residual_train_preds, residual_train)
+        residual_dev_p, _ = pearsonr(residual_dev_preds, residual_dev)
+        residual_dev_s, _ = spearmanr(residual_dev_preds, residual_dev)
 
         key = f"layer{layer + 1}_{method}"
-        results["grid"][key] = {
+        grid[key] = {
             "layer": layer + 1,
             "pooling": method,
             "cos_vs_gold_pearson": float(cos_vs_gold_p),
             "cos_vs_gold_spearman": float(cos_vs_gold_s),
             "cos_vs_lexical_pearson": float(cos_vs_lex_p),
             "cos_vs_lexical_spearman": float(cos_vs_lex_s),
-            "plain_probe_pearson": float(plain_p),
-            "plain_probe_spearman": float(plain_s),
-            "residual_probe_pearson": float(residual_p),
-            "residual_probe_spearman": float(residual_s),
+            "plain_probe_train_pearson": float(plain_train_p),
+            "plain_probe_train_spearman": float(plain_train_s),
+            "plain_probe_dev_pearson": float(plain_dev_p),
+            "plain_probe_dev_spearman": float(plain_dev_s),
+            "plain_probe_train_dev_gap_spearman": float(plain_train_s - plain_dev_s),
+            "residual_probe_train_pearson": float(residual_train_p),
+            "residual_probe_train_spearman": float(residual_train_s),
+            "residual_probe_dev_pearson": float(residual_dev_p),
+            "residual_probe_dev_spearman": float(residual_dev_s),
+            "residual_probe_train_dev_gap_spearman": float(residual_train_s - residual_dev_s),
+            # kept for backward-compatible access by older plotting code / notebooks
+            "plain_probe_pearson": float(plain_dev_p),
+            "plain_probe_spearman": float(plain_dev_s),
+            "residual_probe_pearson": float(residual_dev_p),
+            "residual_probe_spearman": float(residual_dev_s),
         }
         print(
-            f"L{layer + 1:>2} {method:>15}: cos(gold)={cos_vs_gold_s:.3f} cos(lex)={cos_vs_lex_s:.3f} "
-            f"plain_probe={plain_s:.3f} residual_probe={residual_s:.3f}"
+            f"[{tag}] L{layer + 1:>2} {method:>15}: cos(gold)={cos_vs_gold_s:.3f} cos(lex)={cos_vs_lex_s:.3f} "
+            f"plain_probe(dev)={plain_dev_s:.3f} residual_probe(dev)={residual_dev_s:.3f}"
         )
 
+    best_key = max(grid, key=lambda k: grid[k]["plain_probe_dev_spearman"])
+    results = {
+        "metadata": {
+            "tag": tag,
+            "checkpoint_path": meta["checkpoint_path"],
+            "readout": meta["readout"],
+            "num_examples": len(dev_rows),
+            "residualize_against": args.residualize_against,
+            "residualization_is_upper_bound": True,
+            "residualization_note": (
+                "Residual probe scores are an UPPER BOUND on non-lexical signal, "
+                "not a measurement: any lexical structure the residualization "
+                "target does not capture still counts as 'residual'. "
+                + (
+                    "content_word residualizes against a single weak feature, so "
+                    "this bound is loose."
+                    if args.residualize_against == "content_word"
+                    else "full_lexical residualizes against a 9-feature model that "
+                    "alone reaches ~0.70 Pearson on this dataset, so this bound is "
+                    "substantially tighter than the content_word target."
+                )
+            ),
+            "headline_cell": best_key,
+            "headline_plain_probe_dev_pearson": grid[best_key]["plain_probe_dev_pearson"],
+            "headline_plain_probe_dev_spearman": grid[best_key]["plain_probe_dev_spearman"],
+            "lexical_floor_pearson": lex_pearson,
+            "lexical_floor_spearman": lex_spearman,
+        },
+        "grid": grid,
+        # top-level aliases kept for backward compatibility with existing plots/JSON readers
+        "lexical_overlap_pearson": lex_pearson,
+        "lexical_overlap_spearman": lex_spearman,
+    }
     return results
 
 
@@ -226,59 +325,63 @@ def save_results(results, output_dir, filename):
     print(f"Saved results to {filepath}")
 
 
-def plot_single_run(results, output_dir, filename, title_suffix, pooling="cls"):
+def plot_single_run(results, plot_dir, filename, tag, pooling="mean_no_special"):
     layers = list(range(1, NUM_LAYERS + 1))
-    plain = [results["grid"][f"layer{l}_{pooling}"]["plain_probe_spearman"] for l in layers]
-    residual = [results["grid"][f"layer{l}_{pooling}"]["residual_probe_spearman"] for l in layers]
+    plain = [results["grid"][f"layer{l}_{pooling}"]["plain_probe_dev_spearman"] for l in layers]
+    residual = [results["grid"][f"layer{l}_{pooling}"]["residual_probe_dev_spearman"] for l in layers]
     cos_gold = [results["grid"][f"layer{l}_{pooling}"]["cos_vs_gold_spearman"] for l in layers]
-    lex_floor = results["lexical_overlap_spearman"]
+    lex_floor = results["metadata"]["lexical_floor_spearman"]
 
     plt.figure(figsize=(8, 5))
-    plt.plot(layers, plain, marker="o", label="Plain probe (predicts gold)")
-    plt.plot(layers, residual, marker="s", label="Residual probe (predicts non-lexical residual)")
+    plt.plot(layers, plain, marker="o", label="Plain probe, dev (predicts gold)")
+    plt.plot(layers, residual, marker="s", label="Residual probe, dev (non-lexical residual, upper bound)")
     plt.plot(layers, cos_gold, marker="^", label="Raw cosine (predicts gold)")
-    plt.axhline(lex_floor, color="red", linestyle="--", label=f"Lexical floor (Spearman={lex_floor:.3f})")
+    plt.axhline(lex_floor, color="red", linestyle="--", label=f"Canonical lexical floor (Spearman={lex_floor:.3f})")
     plt.xlabel("BERT layer")
     plt.ylabel("Spearman correlation")
-    plt.title(f"Readout vs. residual signal, {pooling} pooling ({title_suffix})")
+    plt.title(f"Readout vs. residual signal, {pooling} pooling ({tag})")
     plt.xticks(layers)
     plt.grid(True)
     plt.legend()
 
-    os.makedirs(output_dir, exist_ok=True)
-    filepath = os.path.join(output_dir, filename)
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, filename)
     plt.savefig(filepath, bbox_inches="tight")
     plt.close()
     print(f"Saved plot to {filepath}")
 
 
-def plot_comparison(output_dir, pooling="cls"):
-    """If pretrained, finetuned, and random_init results all exist, overlay their
-    residual-probe Spearman curves plus the lexical floor on one plot."""
-    tags = ["pretrained", "finetuned", "random_init"]
-    paths = {tag: os.path.join(output_dir, f"residual_probe_{tag}.json") for tag in tags}
-    if not all(os.path.exists(p) for p in paths.values()):
+def plot_comparison(output_dir, plot_dir, pooling="mean_no_special"):
+    """Overlays every available checkpoint's dev residual-probe Spearman curve,
+    plus the canonical lexical floor, at one fixed pooling method."""
+    layers = list(range(1, NUM_LAYERS + 1))
+    available = {}
+    for tag in CHECKPOINT_TAGS:
+        path = os.path.join(output_dir, f"residual_probe_{tag}.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as fp:
+                available[tag] = json.load(fp)
+    if len(available) < 2:
         return
 
-    layers = list(range(1, NUM_LAYERS + 1))
     plt.figure(figsize=(8, 5))
     lex_floor = None
-    for tag in tags:
-        with open(paths[tag], "r", encoding="utf-8") as fp:
-            data = json.load(fp)
-        lex_floor = data["lexical_overlap_spearman"]
-        residual = [data["grid"][f"layer{l}_{pooling}"]["residual_probe_spearman"] for l in layers]
-        plt.plot(layers, residual, marker="o", label=f"{tag} (residual probe)")
+    for tag, data in available.items():
+        lex_floor = data["metadata"]["lexical_floor_spearman"]
+        residual = [data["grid"][f"layer{l}_{pooling}"]["residual_probe_dev_spearman"] for l in layers]
+        plt.plot(layers, residual, marker="o", label=tag)
 
-    plt.axhline(lex_floor, color="red", linestyle="--", label=f"Lexical floor (Spearman={lex_floor:.3f})")
+    if lex_floor is not None:
+        plt.axhline(lex_floor, color="red", linestyle="--", label=f"Canonical lexical floor (Spearman={lex_floor:.3f})")
     plt.xlabel("BERT layer")
-    plt.ylabel("Residual probe Spearman correlation")
+    plt.ylabel("Residual probe Spearman correlation (dev)")
     plt.title(f"Non-lexical signal by checkpoint, {pooling} pooling")
     plt.xticks(layers)
     plt.grid(True)
     plt.legend()
 
-    filepath = os.path.join(output_dir, f"residual_probe_comparison_{pooling}.png")
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, f"residual_probe_comparison_{pooling}.png")
     plt.savefig(filepath, bbox_inches="tight")
     plt.close()
     print(f"Saved comparison plot to {filepath}")
@@ -287,16 +390,15 @@ def plot_comparison(output_dir, pooling="cls"):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoint", type=str, default="models/finetune-10-1e-05-sts.pt",
-        help="Path to a finetuned MultitaskBERT checkpoint (ignored if --pretrained_only or --random_init is set).",
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument(
-        "--pretrained_only", action="store_true",
-        help="Skip loading a checkpoint and use raw pretrained bert-base-uncased instead.",
-    )
-    parser.add_argument(
-        "--random_init", action="store_true",
-        help="Use a randomly initialized BertModel (same architecture, no training) as a control.",
+        "--residualize_against", type=str, default="content_word",
+        choices=RESIDUALIZATION_TARGETS,
+        help="content_word: OLS on a single Jaccard feature (loose upper bound, matches "
+             "the original script). full_lexical: RidgeCV on a 9-feature lexical model "
+             "(tighter upper bound; that model alone reaches ~0.70 Pearson on this dataset).",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
@@ -304,6 +406,7 @@ def get_args():
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
     parser.add_argument("--output_dir", type=str, default="results/")
+    parser.add_argument("--plot_dir", type=str, default="results/plots/")
     return parser.parse_args()
 
 
@@ -311,15 +414,12 @@ def main():
     args = get_args()
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
 
-    results = run_analysis(args, device)
+    for tag in args.checkpoints:
+        results = run_analysis_for_tag(tag, args, device)
+        save_results(results, args.output_dir, f"residual_probe_{tag}.json")
+        plot_single_run(results, args.plot_dir, f"residual_probe_{tag}_plot.png", tag)
 
-    tag = "random_init" if args.random_init else ("pretrained" if args.pretrained_only else "finetuned")
-    save_results(results, args.output_dir, f"residual_probe_{tag}.json")
-    plot_single_run(
-        results, args.output_dir, f"residual_probe_{tag}_cls_plot.png",
-        title_suffix=tag,
-    )
-    plot_comparison(args.output_dir)
+    plot_comparison(args.output_dir, args.plot_dir)
 
 
 if __name__ == "__main__":

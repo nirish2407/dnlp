@@ -24,12 +24,17 @@ Pooling strategies:
                       since BERT does not guarantee padding hidden states are
                       exactly zero)
 
-Run once with --pretrained_only and once with --checkpoint to compare raw
-pretrained bert-base-uncased against a finetuned STS checkpoint.
+This module is also the shared home for the checkpoint registry
+(CHECKPOINT_REGISTRY / load_bert_for_tag) that layer_analysis.py,
+lexical_baseline_check.py, residualized_probe_analysis.py, and
+linear_alignment_probe.py all import, so every analysis script names its five
+model conditions the same way and writes to non-colliding filenames.
+
+Run with --checkpoints to select which of the five canonical conditions to
+analyze (default: all five).
 """
 
 import argparse
-import csv
 import itertools
 import json
 import os
@@ -42,6 +47,7 @@ from scipy.stats import pearsonr, spearmanr
 from tqdm import tqdm
 
 from bert import BertModel
+from config import BertConfig
 from datasets import preprocess_string
 from tokenizer import BertTokenizer
 
@@ -49,31 +55,89 @@ NUM_LAYERS = 12
 POOLING_METHODS = ["cls", "mean", "mean_no_special", "max"]
 REPRESENTATIONS = ["raw", "centered"]
 
+# ---------------------------------------------------------------------------
+# Shared checkpoint registry.
+#
+# Every analysis script identifies model conditions by these five short tags
+# instead of raw --checkpoint paths, so filenames, JSON keys, and plot labels
+# are consistent everywhere. "readout" records how predict_similarity actually
+# pooled embeddings when that checkpoint was TRAINED (pure metadata: none of
+# the analyses in this file or the other four scripts use a checkpoint's own
+# predict_similarity -- they all re-pool raw hidden_states themselves via
+# pool_layer, so this never changes what gets computed, only what gets
+# reported). part1 was trained with BERT's pooler_output (CLS -> dense ->
+# tanh); meanpool and tunedC were trained with masked_mean_pool over ALL
+# tokens including [CLS]/[SEP], i.e. pooling method "mean" in this file's
+# terms, not "mean_no_special". "native_pooling" records that pooling choice
+# for scripts (linear_alignment_probe.py) that must pick a single pooling to
+# represent a checkpoint rather than sweeping all four.
+# ---------------------------------------------------------------------------
+CHECKPOINT_REGISTRY = {
+    "random_init": {
+        "path": None,
+        "readout": "n/a (random weights, never trained)",
+        "native_pooling": "mean",
+    },
+    "pretrained": {
+        "path": None,
+        "readout": "n/a (pretrained bert-base-uncased, no STS finetuning)",
+        "native_pooling": "mean",
+    },
+    "part1": {
+        "path": "models/finetune-10-1e-05-sts.pt",
+        "readout": "pooler_output (CLS -> dense -> tanh); dev pearson 0.4636",
+        "native_pooling": "cls",
+    },
+    "meanpool": {
+        "path": "models/finetune-10-1e-05-sts-meanpool.pt",
+        "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); dev pearson 0.681 (epoch 2, unregularized)",
+        "native_pooling": "mean",
+    },
+    "tunedC": {
+        "path": "models/finetune-6-1e-05-sts-tunedC.pt",
+        "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); dev pearson 0.7356 (epoch 4, regularized, best model)",
+        "native_pooling": "mean",
+    },
+}
+CHECKPOINT_TAGS = tuple(CHECKPOINT_REGISTRY.keys())
 
-def load_sentences(filepath, with_labels=False):
-    """Reads an STS csv. Returns a list of (sent1, sent2[, label]) tuples."""
-    rows = []
-    with open(filepath, "r", encoding="utf-8") as fp:
-        for record in csv.DictReader(fp):
-            sent1 = preprocess_string(record["sentence1"])
-            sent2 = preprocess_string(record["sentence2"])
-            if with_labels:
-                rows.append((sent1, sent2, float(record["similarity"])))
-            else:
-                rows.append((sent1, sent2))
-    return rows
 
+def load_bert_for_tag(tag, device, local_files_only):
+    """
+    Loads a BertModel for one of the five canonical checkpoint tags, in eval
+    mode. Returns (bert, meta), where meta is the CHECKPOINT_REGISTRY entry
+    plus the resolved tag, ready to embed directly into an output JSON's
+    metadata block.
 
-def load_bert_model(args, device):
-    """Returns a BertModel, either raw pretrained or loaded from a finetuned checkpoint."""
-    if args.pretrained_only:
-        bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=args.local_files_only
+    Fails loudly (FileNotFoundError) if a checkpoint tag's file is missing,
+    rather than silently skipping it -- callers should let this propagate.
+    """
+    if tag not in CHECKPOINT_REGISTRY:
+        raise ValueError(f"Unknown checkpoint tag {tag!r}; choose from {CHECKPOINT_TAGS}")
+    entry = CHECKPOINT_REGISTRY[tag]
+    path = entry["path"]
+
+    if tag == "random_init":
+        config, _ = BertConfig.from_pretrained(
+            "bert-base-uncased", local_files_only=local_files_only, return_unused_kwargs=True
         )
+        # BertPreTrainedModel.from_pretrained normally sets this dynamically; we're
+        # bypassing that path on purpose (to skip loading pretrained weights), so set
+        # it ourselves -- BertPreTrainedModel.__init__ reads config.name_or_path.
+        config.name_or_path = "bert-base-uncased-random-init"
+        bert = BertModel(config)  # BertModel.__init__ already calls self.init_weights()
+    elif tag == "pretrained":
+        bert = BertModel.from_pretrained("bert-base-uncased", local_files_only=local_files_only)
     else:
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"Checkpoint for tag '{tag}' not found at '{path}'. Every analysis "
+                f"script fails loudly on a missing checkpoint instead of silently "
+                f"skipping it -- fetch the checkpoint or drop '{tag}' from --checkpoints."
+            )
         # Only load the "bert.*" weights: the task-specific classifier heads are
         # irrelevant here and their layer names differ across MultitaskBERT versions.
-        saved = torch.load(args.checkpoint, map_location=device)
+        saved = torch.load(path, map_location=device, weights_only=False)
         config = saved["model_config"]
         bert = BertModel.from_pretrained(
             "bert-base-uncased", local_files_only=config.local_files_only
@@ -85,7 +149,24 @@ def load_bert_model(args, device):
 
     bert = bert.to(device)
     bert.eval()
-    return bert
+    meta = {"tag": tag, "checkpoint_path": path, **{k: v for k, v in entry.items() if k != "path"}}
+    return bert, meta
+
+
+def load_sentences(filepath, with_labels=False):
+    """Reads an STS csv. Returns a list of (sent1, sent2[, label]) tuples."""
+    import csv
+
+    rows = []
+    with open(filepath, "r", encoding="utf-8") as fp:
+        for record in csv.DictReader(fp):
+            sent1 = preprocess_string(record["sentence1"])
+            sent2 = preprocess_string(record["sentence2"])
+            if with_labels:
+                rows.append((sent1, sent2, float(record["similarity"])))
+            else:
+                rows.append((sent1, sent2))
+    return rows
 
 
 def pool_layer(hidden_states, attention_mask, method):
@@ -160,20 +241,38 @@ def compute_train_means(bert, train_rows, tokenizer, device, batch_size):
     return {key: emb.mean(dim=0, keepdim=True) for key, emb in pooled.items()}
 
 
-def run_analysis(args, device):
+def load_canonical_lexical_floor(output_dir):
+    """
+    Reads results/lexical_baseline.json (the single canonical lexical-overlap
+    file produced by lexical_baseline_check.py) and returns the content-word
+    Jaccard variant's (pearson, spearman) as the reference "lexical floor", or
+    (None, None) if that file does not exist yet.
+    """
+    path = os.path.join(output_dir, "lexical_baseline.json")
+    if not os.path.exists(path):
+        return None, None
+    with open(path, "r", encoding="utf-8") as fp:
+        data = json.load(fp)
+    floor = data.get("variants", {}).get("content_word")
+    if floor is None:
+        return None, None
+    return floor["pearson"], floor["spearman"]
+
+
+def run_analysis_for_tag(tag, args, device):
     tokenizer = BertTokenizer.from_pretrained(
         "bert-base-uncased", local_files_only=args.local_files_only
     )
-    bert = load_bert_model(args, device)
+    bert, meta = load_bert_for_tag(tag, device, args.local_files_only)
 
     train_rows = load_sentences(args.sts_train, with_labels=False)
     dev_rows = load_sentences(args.sts_dev, with_labels=True)
     gold_scores = [r[2] for r in dev_rows]
 
-    print(f"Computing global mean vectors from {len(train_rows)} STS train pairs...")
+    print(f"[{tag}] Computing global mean vectors from {len(train_rows)} STS train pairs...")
     train_means = compute_train_means(bert, train_rows, tokenizer, device, args.batch_size)
 
-    print(f"Encoding {len(dev_rows)} STS dev pairs...")
+    print(f"[{tag}] Encoding {len(dev_rows)} STS dev pairs...")
     sent1_pooled = encode_all_layers_pooled(
         bert, [r[0] for r in dev_rows], tokenizer, device, args.batch_size
     )
@@ -181,7 +280,7 @@ def run_analysis(args, device):
         bert, [r[1] for r in dev_rows], tokenizer, device, args.batch_size
     )
 
-    results = {}
+    grid = {}
     for layer, method in itertools.product(range(NUM_LAYERS), POOLING_METHODS):
         emb1_raw = sent1_pooled[(layer, method)]
         emb2_raw = sent2_pooled[(layer, method)]
@@ -198,7 +297,7 @@ def run_analysis(args, device):
             spearman_r, _ = spearmanr(cos_sim, gold_scores)
 
             key = f"layer{layer + 1}_{method}_{representation}"
-            results[key] = {
+            grid[key] = {
                 "layer": layer + 1,
                 "pooling": method,
                 "representation": representation,
@@ -210,27 +309,47 @@ def run_analysis(args, device):
                 "cosine_max": float(np.max(cos_sim)),
             }
 
+    best_key = max(grid, key=lambda k: grid[k]["spearman"])
+    lex_pearson, lex_spearman = load_canonical_lexical_floor(args.output_dir)
+
+    results = {
+        "metadata": {
+            "tag": tag,
+            "checkpoint_path": meta["checkpoint_path"],
+            "readout": meta["readout"],
+            "num_examples": len(gold_scores),
+            "headline_cell": best_key,
+            "headline_pearson": grid[best_key]["pearson"],
+            "headline_spearman": grid[best_key]["spearman"],
+            "lexical_floor_pearson": lex_pearson,
+            "lexical_floor_spearman": lex_spearman,
+        },
+        **grid,
+    }
     return results
 
 
 POOLING_LABELS = {"cls": "cls", "mean": "mean", "mean_no_special": "meanNS", "max": "max"}
 
 
-def print_summary(results):
-    print("\nFull grid (layer, pooling, representation) -> Pearson:")
-    print("-" * 60)
+def print_summary(results, tag):
+    print(f"\n[{tag}] Full grid (layer, pooling, representation) -> Spearman (primary metric):")
+    print("-" * 70)
     for layer in range(1, NUM_LAYERS + 1):
         row = []
         for method in POOLING_METHODS:
             for representation in REPRESENTATIONS:
                 key = f"layer{layer}_{method}_{representation}"
                 row.append(
-                    f"{POOLING_LABELS[method]}/{representation[:3]}={results[key]['pearson']:.3f}"
+                    f"{POOLING_LABELS[method]}/{representation[:3]}={results[key]['spearman']:.3f}"
                 )
         print(f"L{layer:>2}: " + "  ".join(row))
 
-    best_key = max(results, key=lambda k: results[k]["pearson"])
-    print(f"\nBest combination: {best_key} -> Pearson={results[best_key]['pearson']:.4f}")
+    meta = results["metadata"]
+    print(
+        f"\n[{tag}] Best combination: {meta['headline_cell']} -> "
+        f"Spearman={meta['headline_spearman']:.4f} (Pearson={meta['headline_pearson']:.4f})"
+    )
 
 
 def save_results(results, output_dir, filename):
@@ -241,7 +360,8 @@ def save_results(results, output_dir, filename):
     print(f"Saved results to {filepath}")
 
 
-def plot_heatmaps(results, output_dir, filename, title_prefix):
+def plot_heatmaps(results, plot_dir, filename, tag):
+    """Heatmap cell value is SPEARMAN (the primary metric); Pearson stays in the JSON only."""
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     layers = list(range(1, NUM_LAYERS + 1))
 
@@ -250,7 +370,7 @@ def plot_heatmaps(results, output_dir, filename, title_prefix):
         for i, method in enumerate(POOLING_METHODS):
             for j, layer in enumerate(layers):
                 key = f"layer{layer}_{method}_{representation}"
-                grid[i, j] = results[key]["pearson"]
+                grid[i, j] = results[key]["spearman"]
 
         im = ax.imshow(grid, aspect="auto", cmap="viridis", vmin=0, vmax=max(0.7, grid.max()))
         ax.set_xticks(range(NUM_LAYERS))
@@ -258,30 +378,63 @@ def plot_heatmaps(results, output_dir, filename, title_prefix):
         ax.set_yticks(range(len(POOLING_METHODS)))
         ax.set_yticklabels(POOLING_METHODS)
         ax.set_xlabel("BERT layer")
-        ax.set_title(f"{title_prefix} -- {representation}")
+        ax.set_title(f"{tag} -- {representation} (Spearman)")
         for i in range(len(POOLING_METHODS)):
             for j in range(NUM_LAYERS):
                 ax.text(j, i, f"{grid[i, j]:.2f}", ha="center", va="center",
                          color="white" if grid[i, j] < grid.max() * 0.7 else "black", fontsize=7)
-        fig.colorbar(im, ax=ax, label="Pearson r")
+        fig.colorbar(im, ax=ax, label="Spearman correlation with gold STS score")
 
+    plt.suptitle(f"Pooling geometry -- {tag}")
     plt.tight_layout()
-    os.makedirs(output_dir, exist_ok=True)
-    filepath = os.path.join(output_dir, filename)
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, filename)
     plt.savefig(filepath, bbox_inches="tight")
     plt.close()
     print(f"Saved heatmap to {filepath}")
 
 
+def plot_checkpoint_comparison(output_dir, plot_dir, pooling="mean_no_special", representation="centered"):
+    """
+    Overlays per-layer Spearman curves for every checkpoint tag that already
+    has a saved pooling_geometry_{tag}.json, at one fixed (pooling,
+    representation) site. Generalizes the old two-line pretrained/finetuned
+    "before vs. after" comparison to however many of the five tags are present.
+    """
+    layers = list(range(1, NUM_LAYERS + 1))
+    available = {}
+    for tag in CHECKPOINT_TAGS:
+        path = os.path.join(output_dir, f"pooling_geometry_{tag}.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as fp:
+                available[tag] = json.load(fp)
+    if len(available) < 2:
+        return
+
+    plt.figure(figsize=(8, 5))
+    for tag, data in available.items():
+        curve = [data[f"layer{l}_{pooling}_{representation}"]["spearman"] for l in layers]
+        plt.plot(layers, curve, marker="o", label=tag)
+
+    plt.xlabel("BERT layer")
+    plt.ylabel("Spearman correlation with gold STS score")
+    plt.title(f"Pooling geometry across checkpoints ({pooling}, {representation})")
+    plt.xticks(layers)
+    plt.grid(True)
+    plt.legend()
+
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, "pooling_geometry_comparison.png")
+    plt.savefig(filepath, bbox_inches="tight")
+    plt.close()
+    print(f"Saved comparison plot to {filepath}")
+
+
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoint", type=str, default="models/finetune-10-1e-05-sts.pt",
-        help="Path to a finetuned MultitaskBERT checkpoint (ignored if --pretrained_only is set).",
-    )
-    parser.add_argument(
-        "--pretrained_only", action="store_true",
-        help="Skip loading a checkpoint and use raw pretrained bert-base-uncased instead.",
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
@@ -289,6 +442,7 @@ def get_args():
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
     parser.add_argument("--output_dir", type=str, default="results/")
+    parser.add_argument("--plot_dir", type=str, default="results/plots/")
     return parser.parse_args()
 
 
@@ -296,15 +450,13 @@ def main():
     args = get_args()
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
 
-    results = run_analysis(args, device)
-    print_summary(results)
+    for tag in args.checkpoints:
+        results = run_analysis_for_tag(tag, args, device)
+        print_summary(results, tag)
+        save_results(results, args.output_dir, f"pooling_geometry_{tag}.json")
+        plot_heatmaps(results, args.plot_dir, f"pooling_geometry_{tag}_heatmap.png", tag)
 
-    tag = "pretrained" if args.pretrained_only else "finetuned"
-    save_results(results, args.output_dir, f"pooling_geometry_{tag}.json")
-    plot_heatmaps(
-        results, args.output_dir, f"pooling_geometry_{tag}_heatmap.png",
-        title_prefix="Pretrained BERT" if args.pretrained_only else "Finetuned BERT",
-    )
+    plot_checkpoint_comparison(args.output_dir, args.plot_dir)
 
 
 if __name__ == "__main__":

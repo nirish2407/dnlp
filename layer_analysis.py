@@ -5,11 +5,16 @@ Layer-wise analysis of BERT for Semantic Textual Similarity (STS).
 
 For every layer of BERT, this script extracts the [CLS] token representation
 for each sentence in a pair, computes their cosine similarity, and correlates
-that similarity with the gold STS score (Pearson correlation). This lets us
-see which layer is most predictive of similarity overall, and whether
-different similarity regimes (low/medium/high) are best captured by
-different layers, instead of always using the final layer as the baseline
-(predict_similarity in multitask_classifier.py) does.
+that similarity with the gold STS score. This lets us see which layer is most
+predictive of similarity overall, and whether different similarity regimes
+(low/medium/high) are best captured by different layers.
+
+This script is deliberately CLS-only by design (that is its documented,
+narrow purpose): the exhaustive layer x pooling x representation sweep lives
+in pooling_geometry_analysis.py. Use --checkpoints to select which of the
+five canonical model conditions to run (default: all five); each produces
+its own JSON/plot, plus one combined comparison plot across whichever
+checkpoints have been run.
 
 This script is inference-only: no training happens here.
 """
@@ -22,12 +27,12 @@ import os
 import matplotlib.pyplot as plt
 import torch
 import torch.nn.functional as F
-from scipy.stats import pearsonr
+from scipy.stats import pearsonr, spearmanr
 from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
-from bert import BertModel
 from datasets import preprocess_string
+from pooling_geometry_analysis import CHECKPOINT_TAGS, load_bert_for_tag
 from tokenizer import BertTokenizer
 
 NUM_LAYERS = 12
@@ -79,31 +84,6 @@ def collate_fn(batch, tokenizer):
     }
 
 
-def load_bert_model(args, device):
-    """Returns a BertModel, either raw pretrained or loaded from a finetuned checkpoint."""
-    if args.pretrained_only:
-        bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=args.local_files_only
-        )
-    else:
-        # Only load the "bert.*" weights from the checkpoint: the task-specific
-        # classifier heads (sentiment/paraphrase/similarity) are irrelevant here
-        # and their layer names have changed across versions of MultitaskBERT.
-        saved = torch.load(args.checkpoint, map_location=device)
-        config = saved["model_config"]
-        bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=config.local_files_only
-        )
-        bert_state_dict = {
-            k[len("bert."):]: v for k, v in saved["model"].items() if k.startswith("bert.")
-        }
-        bert.load_state_dict(bert_state_dict)
-
-    bert = bert.to(device)
-    bert.eval()
-    return bert
-
-
 def compute_layerwise_similarities(bert, dataloader, device):
     """
     Runs both sentences of every pair through BERT with output_hidden_states=True
@@ -134,8 +114,9 @@ def compute_layerwise_similarities(bert, dataloader, device):
     return per_layer_preds, gold_scores
 
 
-def compute_pearson_per_layer(per_layer_preds, gold_scores, indices=None):
-    """Computes Pearson correlation per layer, optionally restricted to a subset of indices."""
+def compute_correlations_per_layer(per_layer_preds, gold_scores, indices=None):
+    """Computes BOTH Pearson and Spearman per layer, optionally restricted to a
+    subset of indices. Returns a list of {"pearson": ..., "spearman": ...} dicts."""
     correlations = []
     for layer_preds in per_layer_preds:
         if indices is not None:
@@ -144,12 +125,13 @@ def compute_pearson_per_layer(per_layer_preds, gold_scores, indices=None):
         else:
             preds = layer_preds
             gold = gold_scores
-        corr, _ = pearsonr(preds, gold)
-        correlations.append(corr)
+        p, _ = pearsonr(preds, gold)
+        s, _ = spearmanr(preds, gold)
+        correlations.append({"pearson": float(p), "spearman": float(s)})
     return correlations
 
 
-def run_analysis(args, device):
+def run_analysis_for_tag(tag, args, device):
     tokenizer = BertTokenizer.from_pretrained(
         "bert-base-uncased", local_files_only=args.local_files_only
     )
@@ -161,45 +143,56 @@ def run_analysis(args, device):
         collate_fn=lambda batch: collate_fn(batch, tokenizer),
     )
 
-    bert = load_bert_model(args, device)
+    bert, meta = load_bert_for_tag(tag, device, args.local_files_only)
     per_layer_preds, gold_scores = compute_layerwise_similarities(bert, dataloader, device)
 
-    overall_correlations = compute_pearson_per_layer(per_layer_preds, gold_scores)
+    overall = compute_correlations_per_layer(per_layer_preds, gold_scores)
 
-    print("\nLayer | Pearson correlation")
-    print("-" * 26)
-    for layer_idx, corr in enumerate(overall_correlations, start=1):
-        print(f"{layer_idx:>5} | {corr:.4f}")
+    print(f"\n[{tag}] Layer | Pearson | Spearman (primary)")
+    print("-" * 38)
+    for layer_idx, corr in enumerate(overall, start=1):
+        print(f"{layer_idx:>5} | {corr['pearson']:>7.4f} | {corr['spearman']:>8.4f}")
 
-    # Split the dev set into similarity regimes and find the best layer within each
+    # Split the dev set into similarity regimes and find the best layer within each.
+    # NOTE: correlations computed within a restricted gold-score range are
+    # mechanically attenuated relative to the overall correlation (range
+    # restriction) -- these numbers are only meaningful compared to another
+    # model's numbers under the SAME restriction, never against the overall figure.
     regime_results = {}
     max_score = max(high for _, high in REGIMES.values())
     for regime_name, (low, high) in REGIMES.items():
-        # Half-open [low, high) so boundary scores (e.g. 2.0, 4.0) fall into exactly
-        # one regime; the top regime is closed on the right to include the max score.
         if high == max_score:
             indices = [i for i, score in enumerate(gold_scores) if low <= score <= high]
         else:
             indices = [i for i, score in enumerate(gold_scores) if low <= score < high]
         if not indices:
             continue
-        regime_correlations = compute_pearson_per_layer(per_layer_preds, gold_scores, indices)
-        best_layer = max(range(NUM_LAYERS), key=lambda i: regime_correlations[i])
+        regime_correlations = compute_correlations_per_layer(per_layer_preds, gold_scores, indices)
+        best_layer = max(range(NUM_LAYERS), key=lambda i: regime_correlations[i]["spearman"])
         regime_results[regime_name] = {
             "num_examples": len(indices),
             "correlations_per_layer": regime_correlations,
             "best_layer": best_layer + 1,
-            "best_layer_correlation": regime_correlations[best_layer],
+            "best_layer_pearson": regime_correlations[best_layer]["pearson"],
+            "best_layer_spearman": regime_correlations[best_layer]["spearman"],
         }
         print(
-            f"\n{regime_name}: n={len(indices)}, "
-            f"best layer={best_layer + 1} (r={regime_correlations[best_layer]:.4f})"
+            f"[{tag}] {regime_name}: n={len(indices)}, best layer={best_layer + 1} "
+            f"(Spearman={regime_correlations[best_layer]['spearman']:.4f})"
         )
 
+    best_layer = max(range(NUM_LAYERS), key=lambda i: overall[i]["spearman"])
     results = {
-        "checkpoint": "pretrained_only" if args.pretrained_only else args.checkpoint,
-        "num_examples": len(gold_scores),
-        "correlations_per_layer": overall_correlations,
+        "metadata": {
+            "tag": tag,
+            "checkpoint_path": meta["checkpoint_path"],
+            "readout": meta["readout"],
+            "num_examples": len(gold_scores),
+            "best_layer": best_layer + 1,
+            "headline_pearson": overall[best_layer]["pearson"],
+            "headline_spearman": overall[best_layer]["spearman"],
+        },
+        "correlations_per_layer": overall,
         "regimes": regime_results,
     }
     return results
@@ -213,46 +206,54 @@ def save_results(results, output_dir, filename):
     print(f"Saved results to {filepath}")
 
 
-def plot_layerwise_correlations(results, output_dir, filename):
+def plot_layerwise_correlations(results, plot_dir, filename, tag):
     layers = list(range(1, NUM_LAYERS + 1))
-    correlations = results["correlations_per_layer"]
+    spearman = [c["spearman"] for c in results["correlations_per_layer"]]
 
     plt.figure(figsize=(8, 5))
-    plt.plot(layers, correlations, marker="o")
+    plt.plot(layers, spearman, marker="o")
     plt.xlabel("BERT layer")
-    plt.ylabel("Pearson correlation with gold STS score")
-    plt.title("Layer-wise STS performance ([CLS] cosine similarity)")
+    plt.ylabel("Spearman correlation with gold STS score")
+    plt.title(f"Layer-wise STS performance ([CLS] cosine similarity) -- {tag}")
     plt.xticks(layers)
     plt.grid(True)
 
-    os.makedirs(output_dir, exist_ok=True)
-    filepath = os.path.join(output_dir, filename)
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, filename)
     plt.savefig(filepath, bbox_inches="tight")
     plt.close()
     print(f"Saved plot to {filepath}")
 
 
-def plot_before_after(pretrained_results, finetuned_results, output_dir, filename):
+def plot_all_checkpoints_comparison(output_dir, plot_dir):
+    """Overlays the per-layer Spearman curve for every checkpoint tag that
+    currently has a saved layer_analysis_{tag}.json. Generalizes the old
+    two-line pretrained/finetuned "before vs. after" comparison to however
+    many of the five tags are present."""
     layers = list(range(1, NUM_LAYERS + 1))
+    available = {}
+    for tag in CHECKPOINT_TAGS:
+        path = os.path.join(output_dir, f"layer_analysis_{tag}.json")
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as fp:
+                available[tag] = json.load(fp)
+    if len(available) < 2:
+        return
 
     plt.figure(figsize=(8, 5))
-    plt.plot(
-        layers, pretrained_results["correlations_per_layer"],
-        marker="o", label="Pretrained (before finetuning)",
-    )
-    plt.plot(
-        layers, finetuned_results["correlations_per_layer"],
-        marker="s", label="Finetuned (after finetuning)",
-    )
+    for tag, data in available.items():
+        curve = [c["spearman"] for c in data["correlations_per_layer"]]
+        plt.plot(layers, curve, marker="o", label=tag)
+
     plt.xlabel("BERT layer")
-    plt.ylabel("Pearson correlation with gold STS score")
-    plt.title("Layer-wise STS performance: before vs. after finetuning")
+    plt.ylabel("Spearman correlation with gold STS score")
+    plt.title("Layer-wise STS performance ([CLS] cosine similarity) across checkpoints")
     plt.xticks(layers)
     plt.grid(True)
     plt.legend()
 
-    os.makedirs(output_dir, exist_ok=True)
-    filepath = os.path.join(output_dir, filename)
+    os.makedirs(plot_dir, exist_ok=True)
+    filepath = os.path.join(plot_dir, "layer_analysis_comparison.png")
     plt.savefig(filepath, bbox_inches="tight")
     plt.close()
     print(f"Saved comparison plot to {filepath}")
@@ -261,15 +262,8 @@ def plot_before_after(pretrained_results, finetuned_results, output_dir, filenam
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoint",
-        type=str,
-        default="models/finetune-10-1e-05-sts.pt",
-        help="Path to a finetuned MultitaskBERT checkpoint (ignored if --pretrained_only is set).",
-    )
-    parser.add_argument(
-        "--pretrained_only",
-        action="store_true",
-        help="Skip loading a checkpoint and use raw pretrained bert-base-uncased instead.",
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument(
         "--sts_dev", type=str, default="data/sts-similarity-dev.csv",
@@ -279,6 +273,7 @@ def get_args():
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
     parser.add_argument("--output_dir", type=str, default="results/")
+    parser.add_argument("--plot_dir", type=str, default="results/plots/")
     return parser.parse_args()
 
 
@@ -286,28 +281,12 @@ def main():
     args = get_args()
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
 
-    results = run_analysis(args, device)
+    for tag in args.checkpoints:
+        results = run_analysis_for_tag(tag, args, device)
+        save_results(results, args.output_dir, f"layer_analysis_{tag}.json")
+        plot_layerwise_correlations(results, args.plot_dir, f"layer_analysis_{tag}_plot.png", tag)
 
-    if args.pretrained_only:
-        save_results(results, args.output_dir, "layer_analysis_pretrained.json")
-        plot_layerwise_correlations(results, args.output_dir, "layer_analysis_plot_pretrained.png")
-    else:
-        save_results(results, args.output_dir, "layer_analysis.json")
-        plot_layerwise_correlations(results, args.output_dir, "layer_analysis_plot.png")
-
-    # If both a pretrained-only run and a finetuned run have already been saved,
-    # produce the before/after comparison plot as well.
-    pretrained_path = os.path.join(args.output_dir, "layer_analysis_pretrained.json")
-    finetuned_path = os.path.join(args.output_dir, "layer_analysis.json")
-    if os.path.exists(pretrained_path) and os.path.exists(finetuned_path):
-        with open(pretrained_path, "r", encoding="utf-8") as fp:
-            pretrained_results = json.load(fp)
-        with open(finetuned_path, "r", encoding="utf-8") as fp:
-            finetuned_results = json.load(fp)
-        plot_before_after(
-            pretrained_results, finetuned_results, args.output_dir,
-            "layer_analysis_before_after.png",
-        )
+    plot_all_checkpoints_comparison(args.output_dir, args.plot_dir)
 
 
 if __name__ == "__main__":
