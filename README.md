@@ -177,15 +177,15 @@ The baseline was trained for five epochs on 2,184 training samples.
 |     4 |        0.1921 |            0.9414 |               0.9123 |
 |     5 |        0.1561 |            0.9589 |           **0.9132** |
 
-## Methodology (Improvements Part 02)
+## 4.4) Methodology (Improvements Part 02)
 
-## Experiments (Part 02)
+## 4.5) Experiments (Part 02)
 
-## Results
+## 4.6) Results
 
-## Visualizations
+## 4.7) Visualizations
 
-## References
+## 4.8) References
 
 # Acknowledgement
 
