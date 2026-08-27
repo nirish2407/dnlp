@@ -4,12 +4,12 @@ This repository contains our project for the **Deep Learning for Natural Languag
 
 The project focuses on implementing and improving Transformer-based models for several Natural Language Processing tasks. We work with both **BERT** and **BART** and evaluate them on multiple downstream tasks.
 
-For the BERT-based tasks, we address:
+For the **BERT**-based tasks, we address:
 - Sentiment classification (SST)
 - Paraphrase detection (QQP)
 - Semantic textual similarity (STS)
 
-For the BART-based tasks, we address:
+For the **BART**-based tasks, we address:
 - ETPC paraphrase-type detection
 - ETPC paraphrase generation
 
@@ -18,6 +18,25 @@ In addition to the required tasks, we have also implemented and evaluated the tw
 - Multitask Classification (Single model jointly on QQP, SST, and STS)
 
 The repository contains our implementations, training and evaluation procedures, experiments, results, and analysis. We compare baseline approaches with our proposed improvements and investigate their effectiveness across the different tasks.
+
+# Group Name: Attention Is All You Need
+
+-   **Group name:** Attention Is All You Need
+    
+-   **Group code:** G05
+
+-   **Group repository:** https://github.com/nirish2407/dnlp
+    
+-   **Tutor responsible:** 	Tolga Ermis
+    
+-   **Group team leader:** Nirish Samant
+    
+-   **Group members:**
+    - Ajay Singh Dhillon
+    - Mahmoud Abdellahi
+    - Mohammad Hasnain Imtiyazali Sayyed
+    - Nirish Samant
+    - Praveen Babu Geddada
 
 ## Setup instructions
 
@@ -31,7 +50,144 @@ The repository contains our implementations, training and evaluation procedures,
 
 Please refer to the project description for a through explanation of the project and its parts.
 
-### Acknowledgement
+# 4) Bart Paraphrase Type Detection
+
+## 4.1) Task Description
+
+**Paraphrase Type Detection** task asks **which specific linguistic changes make one sentence a paraphrase of the other**. A sentence pair may contain **multiple paraphrase types simultaneously**, making this a more challenging problem than binary paraphrase detection.
+
+Given two sentences:
+
+- **Sentence 1:** the original sentence
+- **Sentence 2:** its paraphrase
+
+the model must determine **which paraphrase types occur between them**.
+
+The **Extended Paraphrase Typology Corpus (ETPC)** defines **26 fine-grained paraphrase types**, organized into six higher-level groups. A sentence pair may contain multiple paraphrase types from below simultaneously.
+
+| # | Paraphrase Type | Higher-Level Group | Description |
+|---:|---|---|---|
+| 1 | Derivational Changes | Morphology-based changes | Changes involving derivational morphology. |
+| 2 | Inflectional Changes | Morphology-based changes | Changes involving inflectional morphology. |
+| 3 | Modal Verb Changes | Morphology-based changes | Changes involving modal verbs. |
+| 4 | Spelling Changes | Lexicon-based changes | Changes in spelling while preserving the intended meaning. |
+| 5 | Change of Format | Lexicon-based changes | Changes in the textual/formatted representation. |
+| 6 | Same Polarity Substitution (contextual) | Lexicon-based changes | Context-dependent substitution with the same polarity. |
+| 7 | Same Polarity Substitution (habitual) | Lexicon-based changes | Conventional/habitual substitution with the same polarity. |
+| 8 | Same Polarity Substitution (named ent.) | Lexicon-based changes | Substitution involving named entities while preserving polarity. |
+| 9 | Converse Substitution | Lexico-syntactic based changes | Reversing the semantic roles of an action, e.g. subject/object reversal. |
+| 10 | Opposite Polarity Substitution (contextual) | Lexico-syntactic based changes | Context-dependent substitution with opposite polarity. |
+| 11 | Opposite Polarity Substitution (habitual) | Lexico-syntactic based changes | Conventional/habitual substitution with opposite polarity. |
+| 12 | Synthetic/analytic substitution | Lexico-syntactic based changes | Replacing a synthetic expression with an analytic expression, or vice versa. |
+| 13 | Coordination Changes | Syntax-based changes | Changes in coordination structures. |
+| 14 | Diathesis Alternation | Syntax-based changes | Changes in the grammatical realization of semantic roles, e.g. active/passive alternation. |
+| 15 | Ellipsis | Syntax-based changes | Omitting information that can be recovered from context. |
+| 16 | Negation Switching | Syntax-based changes | Switching between affirmative and negative constructions. |
+| 17 | Subordination and Nesting Changes | Syntax-based changes | Changes in subordination or syntactic nesting. |
+| 18 | Direct/Indirect Style Alternations | Discourse-based changes | Changes between direct and indirect styles. |
+| 19 | Punctuation Changes | Discourse-based changes | Changes in punctuation. |
+| 20 | Syntax/Discourse Structure Changes | Discourse-based changes | Changes affecting syntactic or discourse-level organization. |
+| 21 | Entailment | Extremes | One expression entails another. |
+| 22 | Identity | Extremes | The corresponding expression remains essentially identical. |
+| 23 | Non-paraphrase | Extremes | The two expressions do not constitute a paraphrase. |
+| 24 | Addition/Deletion | Others | Addition or deletion of textual content. |
+| 25 | Change of Order | Others | Reordering of words, phrases, or larger units. |
+| 26 | Semantic-based | Others | A semantic change that does not fall into the other specific categories. |
+
+The project uses the **Extended Paraphrase Typology Corpus (ETPC)**, which contains 3,900 sentence pairs annotated with the above **26 fine-grained paraphrase types**.
+
+## 4.2) Training and Execution
+
+The provided project pipeline can be executed with:
+
+```bash
+python bart_detection.py
+```
+
+## 4.3) Baseline Implementation (Part 01)
+
+The baseline implementation uses a pretrained **BART-large** encoder followed by a linear classification layer. The model is fine-tuned on the **Extended Paraphrase Typology Corpus (ETPC)**.
+
+### 4.3.1) Model Configuration
+
+| Parameter               | Configuration                              |
+| ----------------------- | ------------------------------------------ |
+| Pretrained model        |  facebook/bart-large                       |
+| Transformer             | BART-large                                 |
+| Task                    | Multi-label paraphrase type classification |
+| Number of labels        | 26                                         |
+| Classification layer    | Linear                                     |
+| Output Activation       | Sigmoid                                    |
+| Maximum sequence length | 512                                        |
+| Batch size              | 4                                          |
+| Optimizer               | AdamW                                      |
+| Learning rate           | 1.5e-5                                     |
+| Loss function           | Binary Cross Entropy                       |
+| Number of epochs        | 5                                          |
+| Prediction threshold    | 0.5                                        |
+| Dataset                 | ETPC                                       |
+| Train/Development split | 80/20                                      |
+| Training samples        | 2,184                                      |
+| Input Representation    | Sentence pair                              |
+| DataLoader Shuffle      | False                                      |
+| Random seed             | 11711                                      |
+
+### 4.3.2) Training Procedure
+
+The model is trained for **5 epochs**.
+
+For every batch, the following steps are performed:
+
+1. Load a batch of sentence pairs.
+2. Clear the previous gradients.
+3. Perform a forward pass through BART.
+4. Generate 26 output probabilities.
+5. Calculate BCE loss.
+6. Perform backpropagation.
+7. Update model parameters using AdamW.
+
+After every epoch, the **training loss**, **training accuracy**, and **development accuracy** are calculated.
+
+### 4.3.3) Prediction Procedure
+
+After training, the model is switched to **evaluation mode**.
+
+For each sentence pair:
+
+1. The model generates **26 probabilities**.
+2. A threshold of **0.5** converts probabilities into binary predictions.
+3. Predictions are assigned as:
+   - \> 0.5 → 1
+   - ≤ 0.5 → 0
+
+Example output:
+
+```text
+[0, 1, 0, 0, 1, 0, ..., 1, 0]
+```
+### 4.3.4) Baseline Results
+
+The baseline was trained for five epochs on 2,184 training samples.
+
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+| ----: | ------------: | ----------------: | -------------------: |
+|     1 |        0.2727 |            0.9077 |               0.9039 |
+|     2 |        0.2496 |            0.9162 |               0.9093 |
+|     3 |        0.2241 |            0.9268 |               0.9114 |
+|     4 |        0.1921 |            0.9414 |               0.9123 |
+|     5 |        0.1561 |            0.9589 |           **0.9132** |
+
+## 4.4) Methodology (Improvements Part 02)
+
+## 4.5) Experiments (Part 02)
+
+## 4.6) Results
+
+## 4.7) Visualizations
+
+## 4.8) References
+
+# Acknowledgement
 
 The project description, partial implementation, and scripts were adapted from the default final project for the Stanford [CS 224N class](https://web.stanford.edu/class/cs224n/) developed by Gabriel Poesia, John, Hewitt, Amelie Byun, John Cho, and their (large) team (Thank you!)
 
