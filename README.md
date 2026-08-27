@@ -177,9 +177,38 @@ The baseline was trained for five epochs on 2,184 training samples.
 |     4 |        0.1921 |            0.9414 |               0.9123 |
 |     5 |        0.1561 |            0.9589 |           **0.9132** |
 
-## 4.4) Methodology (Improvements Part 02)
+## 4.4) Experiments (Part 02)
 
-## 4.5) Experiments (Part 02)
+### 4.5.1) Early stopping + best-dev checkpoint
+
+**Motivation:** In the baseline, the model is trained for 5 epochs, with the final checkpoint used for test predictions. To reduce overfitting, early stopping is applied based on the development-set MCC, and the checkpoint with the highest MCC is restored before generating the final test predictions.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.2727 | 0.9077 | 0.0245 | 0.9039 | 0.0212 | New best |
+| 2 | 0.2496 | 0.9162 | 0.0925 | 0.9093 | 0.0667 | New best |
+| 3 | 0.2241 | 0.9268 | 0.1997 | 0.9114 | 0.1174 | New best |
+| 4 | 0.1921 | 0.9414 | 0.3727 | 0.9123 | 0.1559 | New best |
+| 5 | 0.1561 | 0.9589 | 0.5267 | 0.9132 | 0.1931 | New best |
+| 6 | 0.1232 | 0.9716 | 0.6481 | 0.9106 | **0.2069** | **New best** |
+| 7 | 0.0921 | 0.9791 | 0.7509 | 0.9047 | 0.1991 | No improvement (1/2) |
+| 8 | 0.0700 | 0.9868 | 0.7985 | 0.9093 | 0.1935 | No improvement (2/2) |
+
+Training was stopped after **8 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 6**, which achieved a Dev MCC of **0.2069**.
+
+### 4.5.2) Learning-rate scheduler
+
+**Motivation:** The motivation for adding a learning-rate scheduler is to make BART fine-tuning more stable and effective. Instead of keeping the learning rate fixed, a warm-up gradually increases it at the start, while linear decay reduces it as training progresses. This can help prevent unstable updates, improve convergence, and potentially lead to better validation performance.
+
+### 4.5.3) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
+
+**Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
+
+### 4.5.4) Class-weighted BCE
+
+**Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. This should particularly help classes that appear rarely.
+
+## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
 
