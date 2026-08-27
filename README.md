@@ -104,7 +104,7 @@ The provided project pipeline can be executed with:
 python bart_detection.py
 ```
 
-## 4.3) Baseline Implementation
+## 4.3) Baseline Implementation (Part 01)
 
 The baseline implementation uses a pretrained **BART-large** encoder followed by a linear classification layer. The model is fine-tuned on the **Extended Paraphrase Typology Corpus (ETPC)**.
 
@@ -165,10 +165,21 @@ Example output:
 ```text
 [0, 1, 0, 0, 1, 0, ..., 1, 0]
 ```
+### 4.3.4) Baseline Results
 
-## Methodology (Improvements)
+The baseline was trained for five epochs on 2,184 training samples.
 
-## Experiments
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+| ----: | ------------: | ----------------: | -------------------: |
+|     1 |        0.2727 |            0.9077 |               0.9039 |
+|     2 |        0.2496 |            0.9162 |               0.9093 |
+|     3 |        0.2241 |            0.9268 |               0.9114 |
+|     4 |        0.1921 |            0.9414 |               0.9123 |
+|     5 |        0.1561 |            0.9589 |           **0.9132** |
+
+## Methodology (Improvements Part 02)
+
+## Experiments (Part 02)
 
 ## Results
 
