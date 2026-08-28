@@ -230,11 +230,28 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
 | 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
 
-### 4.5.4) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
+### 4.5.4) Dropout regularization + gradient clipping
+
+**Motivation:** In baseline, the classification head directly passes the BART sentence-pair representation to the final linear classifier, which may allow the model to rely too heavily on specific features and potentially overfit the training data. To improve generalization, dropout is added to the BART representation before the classification layer. In addition, gradient clipping is applied after backpropagation and before the optimizer update. This limits excessively large gradients and helps make fine-tuning more stable, particularly when updating a large pretrained Transformer model.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3374 | 0.9061 | 0.0167 | 0.9067 | 0.0188 | New best |
+| 2 | 0.2640 | 0.9122 | 0.0679 | 0.9117 | 0.0645 | New best |
+| 3 | 0.2385 | 0.9214 | 0.1692 | 0.9135 | 0.1022 | New best |
+| 4 | 0.2116 | 0.9348 | 0.2972 | 0.9127 | 0.1679 | New best |
+| 5 | 0.1825 | 0.9460 | 0.4038 | 0.9113 | 0.1897 | New best |
+| 6 | 0.1578 | 0.9560 | 0.5032 | 0.9119 | **0.2165** | **New best** |
+| 7 | 0.1375 | 0.9620 | 0.5834 | 0.9104 | 0.2084 | No improvement (1/2) |
+| 8 | 0.1186 | 0.9705 | 0.6384 | 0.9107 | **0.2219** | **New best** |
+| 9 | 0.1052 | 0.9729 | 0.6567 | 0.9114 | 0.2168 | No improvement (1/2) |
+| 10 | 0.0977 | 0.9768 | 0.6762 | 0.9139 | 0.2162 | No improvement (2/2) |
+
+### 4.5.5) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
 
-### 4.5.5) Class-weighted BCE
+### 4.5.6) Class-weighted BCE
 
 **Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. This should particularly help classes that appear rarely.
 

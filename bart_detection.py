@@ -18,10 +18,15 @@ TQDM_DISABLE = False
 
 
 class BartWithClassifier(nn.Module):
-    def __init__(self, num_labels=26):
+    def __init__(self, num_labels=26, dropout=0.2):
         super(BartWithClassifier, self).__init__()
 
         self.bart = BartModel.from_pretrained("facebook/bart-large", local_files_only=True)
+
+        # Dropout applied to the BART representation
+        # before it is passed to the classifier.
+        self.dropout = nn.Dropout(dropout)
+
         self.classifier = nn.Linear(self.bart.config.hidden_size, num_labels)
         self.sigmoid = nn.Sigmoid()
 
@@ -29,7 +34,12 @@ class BartWithClassifier(nn.Module):
         # Use the BartModel to obtain the last hidden state
         outputs = self.bart(input_ids=input_ids, attention_mask=attention_mask)
         last_hidden_state = outputs.last_hidden_state
+
+        # Take the representation of the first token
         cls_output = last_hidden_state[:, 0, :]
+
+        # Apply classification-head dropout
+        cls_output = self.dropout(cls_output)
 
         # Add an additional fully connected layer to obtain the logits
         logits = self.classifier(cls_output)
@@ -291,6 +301,12 @@ def train_model(model, train_data, dev_data, device):
             # Gradients of the loss with respect to every trainable parameter are computed automatically.
             loss.backward()
 
+            # Clip gradients to prevent excessively large updates.
+            torch.nn.utils.clip_grad_norm_(
+                model.parameters(),
+                max_norm=1.0
+            )
+
             # Update the model parameters using the optimizer.
             optimizer.step()
 
@@ -513,12 +529,21 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=11711)
     parser.add_argument("--use_gpu", action="store_true")
+
+    parser.add_argument(
+        "--dropout",
+        type=float,
+        default=0.2,
+        help="Dropout probability for the classification head"
+    )
+
     args = parser.parse_args()
     return args
 
 
 def finetune_paraphrase_detection(args):
-    model = BartWithClassifier()
+
+    model = BartWithClassifier(dropout=args.dropout)
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
     model.to(device)
 
