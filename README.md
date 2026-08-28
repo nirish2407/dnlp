@@ -213,11 +213,28 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.0929 | 0.9818 | 0.6912 | 0.9115 | **0.2168** | **New best** |
 | 10 | 0.0844 | 0.9838 | 0.6941 | 0.9093 | 0.1879 | No improvement (1/2) |
 
-### 4.5.3) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
+### 4.5.3) Stratified / iterative multi-label train-dev split
+
+**Motivation:** For a multi-label problem, ordinary random splitting can produce a dev set whose distribution of the 26 paraphrase types differs substantially from the training set. Standard train_test_split randomly samples rows, but it does not try to preserve the frequency of each individual label across train and dev. A better approach would preserve label distributions across train/dev as much as possible. The multi-label stratification algorithm attempts to preserve the proportion of each label across the splits, rather than treating the entire [0,1,0,...] vector as one categorical class. This gives a more reliable evaluation.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3240 | 0.9068 | 0.0215 | 0.9073 | 0.0246 | New best |
+| 2 | 0.2568 | 0.9138 | 0.0831 | 0.9130 | 0.0742 | New best |
+| 3 | 0.2358 | 0.9225 | 0.1778 | 0.9151 | 0.1108 | New best |
+| 4 | 0.2092 | 0.9340 | 0.2951 | 0.9113 | 0.1684 | New best |
+| 5 | 0.1815 | 0.9508 | 0.4291 | 0.9162 | 0.2076 | New best |
+| 6 | 0.1535 | 0.9585 | 0.5010 | 0.9131 | 0.2208 | New best |
+| 7 | 0.1288 | 0.9674 | 0.5768 | 0.9144 | **0.2243** | **New best** |
+| 8 | 0.1108 | 0.9735 | 0.6426 | 0.9127 | 0.2228 | No improvement (1/2) |
+| 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
+| 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
+
+### 4.5.4) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
 
-### 4.5.4) Class-weighted BCE
+### 4.5.5) Class-weighted BCE
 
 **Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. This should particularly help classes that appear rarely.
 

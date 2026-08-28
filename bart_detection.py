@@ -12,6 +12,7 @@ from sklearn.metrics import matthews_corrcoef
 from optimizer import AdamW
 import ast
 from sklearn.model_selection import train_test_split
+from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit
 
 TQDM_DISABLE = False
 
@@ -37,6 +38,77 @@ class BartWithClassifier(nn.Module):
         probabilities = self.sigmoid(logits)
         return probabilities
 
+def create_binary_labels(dataset):
+
+    # These lables will be dropped
+    # These label IDs do not correspond to any valid paraphrase type according to the project specification,
+    # so they must be ignored.
+    labels_to_drop = [12, 19, 20, 23, 27]
+
+    # Mapping from (1-31) label indices to new indices (0-25), we drop not needed labels
+    # Create a mapping from the original label IDs (1-31) to new consecutive indices (0-25).
+    # Example:
+    # Original labels:
+    #   1,2,3,...,11,13,...,31
+    # become
+    #   0,1,2,...,10,11,...,25
+    label_mapping = {}
+    current_label_idx = 0
+
+    # Iterate through every possible original label.
+    for original_label in range(1, 32):  # Original labels 1 through 31
+            
+        # Ignore labels that should be removed.
+        if original_label not in labels_to_drop:
+                
+            # Store the new compact index.
+            label_mapping[original_label] = current_label_idx
+                
+            # Move to the next available binary position.
+            current_label_idx += 1
+
+    # Convert str lists to actual lists
+    # Dataset labels may already be Python lists or stored as strings
+    # such as "[6, 25, 29]".
+    # Convert string representations safely into actual Python lists.
+    def parse_label(x):
+        if isinstance(x, str):
+            x = ast.literal_eval(x)
+        return x
+
+    # Apply parsing to every row in the dataset.
+    label_lists = dataset["paraphrase_type_ids"].apply(parse_label)
+
+    # Store binary vectors for every training example.
+    labels = []
+
+    # Process each sentence pair independently.
+    for label_list in label_lists:
+
+        # Remove duplicate labels using set().
+        # Ignore label 0 (not a valid class).
+        # Remove labels specified by the project instructions.
+        indices = [i for i in set(label_list) if i != 0 and i not in labels_to_drop]
+
+        # Initialize a binary vector of length 26.
+        # Every position corresponds to one paraphrase type.
+        # Initially all labels are absent.
+        bin_vec = [0] * 26  # 26 dim binary vector for each sample
+
+        # Mark every existing paraphrase type.
+        for idx in indices:
+
+            # Convert original label ID into compact index.
+            mapped_idx = label_mapping[idx]  # Use our mapping to get the index of the label
+
+            # Set the corresponding class to 1,
+            # indicating that this paraphrase type exists.
+            bin_vec[mapped_idx] = 1
+
+        # Store this sample's multi-label binary representation.
+        labels.append(bin_vec)
+
+    return np.array(labels, dtype=np.int64)
 
 def transform_data(dataset, max_length=512):
     """
@@ -104,73 +176,7 @@ def transform_data(dataset, max_length=512):
     # Handle both training/validation datasets (with labels) and test datasets (without labels).
     if "paraphrase_type_ids" in dataset.columns:
 
-        # These lables will be dropped
-        # These label IDs do not correspond to any valid paraphrase type according to the project specification,
-        # so they must be ignored.
-        labels_to_drop = [12, 19, 20, 23, 27]
-
-        # Mapping from (1-31) label indices to new indices (0-25), we drop not needed labels
-        # Create a mapping from the original label IDs (1-31) to new consecutive indices (0-25).
-        # Example:
-        # Original labels:
-        #   1,2,3,...,11,13,...,31
-        # become
-        #   0,1,2,...,10,11,...,25
-        label_mapping = {}
-        current_label_idx = 0
-
-        # Iterate through every possible original label.
-        for original_label in range(1, 32):  # Original labels 1 through 31
-            
-            # Ignore labels that should be removed.
-            if original_label not in labels_to_drop:
-                
-                # Store the new compact index.
-                label_mapping[original_label] = current_label_idx
-                
-                # Move to the next available binary position.
-                current_label_idx += 1
-
-        # Convert str lists to actual lists
-        # Dataset labels may already be Python lists or stored as strings
-        # such as "[6, 25, 29]".
-        # Convert string representations safely into actual Python lists.
-        def parse_label(x):
-            if isinstance(x, str):
-                x = ast.literal_eval(x)
-            return x
-
-        # Apply parsing to every row in the dataset.
-        label_lists = dataset["paraphrase_type_ids"].apply(parse_label)
-
-        # Store binary vectors for every training example.
-        labels = []
-
-        # Process each sentence pair independently.
-        for label_list in label_lists:
-
-            # Remove duplicate labels using set().
-            # Ignore label 0 (not a valid class).
-            # Remove labels specified by the project instructions.
-            indices = [i for i in set(label_list) if i != 0 and i not in labels_to_drop]
-
-            # Initialize a binary vector of length 26.
-            # Every position corresponds to one paraphrase type.
-            # Initially all labels are absent.
-            bin_vec = [0] * 26  # 26 dim binary vector for each sample
-
-            # Mark every existing paraphrase type.
-            for idx in indices:
-
-                # Convert original label ID into compact index.
-                mapped_idx = label_mapping[idx]  # Use our mapping to get the index of the label
-
-                # Set the corresponding class to 1,
-                # indicating that this paraphrase type exists.
-                bin_vec[mapped_idx] = 1
-
-            # Store this sample's multi-label binary representation.
-            labels.append(bin_vec)
+        labels = create_binary_labels(dataset)
 
         # Convert the complete list of binary vectors into a PyTorch tensor.
         # Float datatype is required for BCEWithLogitsLoss.
@@ -519,11 +525,43 @@ def finetune_paraphrase_detection(args):
     train_dataset = pd.read_csv("data/etpc-paraphrase-train.csv")
     test_dataset = pd.read_csv("data/etpc-paraphrase-detection-test-student.csv")
 
+    # ------------------------------------------------------------
+    # Create 26-dimensional multi-label targets
+    # BEFORE splitting the data.
+    # ------------------------------------------------------------
+
+    labels = create_binary_labels(train_dataset)
+
+    print(f"Label matrix shape: {labels.shape}")
+
+    # ------------------------------------------------------------
+    # Multi-label stratified 80/20 train/dev split
+    # ------------------------------------------------------------
+
+    msss = MultilabelStratifiedShuffleSplit(
+        n_splits=1,
+        test_size=0.2,
+        random_state=args.seed
+    )
+
+    train_idx, dev_idx = next(
+        msss.split(train_dataset, labels)
+    )
+
+    # Keep the original dataframe intact
+    train_df = train_dataset
+
+    train_dataset = train_df.iloc[train_idx].copy()
+    dev_dataset = train_df.iloc[dev_idx].copy()
+
+    print(f"Train samples: {len(train_dataset)}")
+    print(f"Dev samples: {len(dev_dataset)}")
+
     # TODO You might do a split of the train data into train/validation set here
     # (or in the csv files directly)
 
     # ------------------------------------------------------------
-    # Method 1 (Used): Split train into train/dev (80/20)
+    # Method 2: Split train into train/dev (80/20)
     # ------------------------------------------------------------
     # Split the original training dataset into:
     #   - 80% training data
@@ -531,14 +569,16 @@ def finetune_paraphrase_detection(args):
     #
     # random_state ensures that the split is reproducible,
     # producing exactly the same train/dev partition every run.
+    """
     train_dataset, dev_dataset = train_test_split(
         train_dataset,
         test_size=0.2,
         random_state=args.seed
     )
+    """
 
     # ------------------------------------------------------------
-    # Method 2 (Alternative)
+    # Method 3 (Alternative)
     # ------------------------------------------------------------
     # Randomly sample 80% of the dataset for training,
     # then use the remaining 20% as validation.
@@ -546,20 +586,28 @@ def finetune_paraphrase_detection(args):
     #dev_dataset = train_dataset.drop(train_split.index)
 
     # ------------------------------------------------------------
-    # Method 3 (Alternative)
+    # Method 4 (Alternative)
     # ------------------------------------------------------------
     # Shuffle the dataset first, then manually split it
     # according to an 80/20 ratio.
     #split_idx = int(0.8 * len(train_dataset))
     #train_df = train_dataset.sample(frac=1, random_state=args.seed).reset_index(drop=True) # Shuffle
     #dev_dataset = train_df.iloc[split_idx:]
-    #train_dataset = train_df.iloc[:split_idx]    
+    #train_dataset = train_df.iloc[:split_idx]
+
+    # ------------------------------------------------------------
+    # Tokenize
+    # ------------------------------------------------------------   
 
     train_data = transform_data(train_dataset)
     dev_data = transform_data(dev_dataset)
     test_data = transform_data(test_dataset)
 
     print(f"Loaded {len(train_dataset)} training samples.")
+
+    # ------------------------------------------------------------
+    # Train
+    # ------------------------------------------------------------
 
     model = train_model(model, train_data, dev_data, device)
 
@@ -569,10 +617,13 @@ def finetune_paraphrase_detection(args):
     print(f"The accuracy of the model is: {accuracy:.3f}")
     print(f"Matthews Correlation Coefficient of the model is: {matthews_corr:.3f}")
 
+    # ------------------------------------------------------------
+    # Test
+    # ------------------------------------------------------------
+
     test_ids = test_dataset["id"]
     test_results = test_model(model, test_data, test_ids, device)
     test_results.to_csv("predictions/bart/etpc-paraphrase-detection-test-output.csv", index=False)
-
 
 if __name__ == "__main__":
     args = get_args()
