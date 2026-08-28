@@ -177,9 +177,85 @@ The baseline was trained for five epochs on 2,184 training samples.
 |     4 |        0.1921 |            0.9414 |               0.9123 |
 |     5 |        0.1561 |            0.9589 |           **0.9132** |
 
-## 4.4) Methodology (Improvements Part 02)
+## 4.4) Experiments (Part 02)
 
-## 4.5) Experiments (Part 02)
+### 4.5.1) Early stopping + best-dev checkpoint
+
+**Motivation:** In the baseline, the model is trained for 5 epochs, with the final checkpoint used for test predictions. To reduce overfitting, early stopping is applied based on the development-set MCC, and the checkpoint with the highest MCC is restored before generating the final test predictions.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.2727 | 0.9077 | 0.0245 | 0.9039 | 0.0212 | New best |
+| 2 | 0.2496 | 0.9162 | 0.0925 | 0.9093 | 0.0667 | New best |
+| 3 | 0.2241 | 0.9268 | 0.1997 | 0.9114 | 0.1174 | New best |
+| 4 | 0.1921 | 0.9414 | 0.3727 | 0.9123 | 0.1559 | New best |
+| 5 | 0.1561 | 0.9589 | 0.5267 | 0.9132 | 0.1931 | New best |
+| 6 | 0.1232 | 0.9716 | 0.6481 | 0.9106 | **0.2069** | **New best** |
+| 7 | 0.0921 | 0.9791 | 0.7509 | 0.9047 | 0.1991 | No improvement (1/2) |
+| 8 | 0.0700 | 0.9868 | 0.7985 | 0.9093 | 0.1935 | No improvement (2/2) |
+
+Training was stopped after **8 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 6**, which achieved a Dev MCC of **0.2069**.
+
+### 4.5.2) Learning-rate scheduler
+
+**Motivation:** The motivation for adding a learning-rate scheduler is to make BART fine-tuning more stable and effective. Instead of keeping the learning rate fixed, a warm-up gradually increases it at the start, while linear decay reduces it as training progresses. This can help prevent unstable updates, improve convergence, and potentially lead to better validation performance.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3220 | 0.9070 | 0.0194 | 0.9031 | 0.0148 | New best |
+| 2 | 0.2562 | 0.9128 | 0.0688 | 0.9071 | 0.0532 | New best |
+| 3 | 0.2347 | 0.9214 | 0.1506 | 0.9108 | 0.0922 | New best |
+| 4 | 0.2070 | 0.9346 | 0.3005 | 0.9113 | 0.1481 | New best |
+| 5 | 0.1767 | 0.9489 | 0.4374 | 0.9090 | 0.1586 | New best |
+| 6 | 0.1468 | 0.9609 | 0.5243 | 0.9104 | 0.1821 | New best |
+| 7 | 0.1248 | 0.9701 | 0.5919 | 0.9091 | 0.1859 | New best |
+| 8 | 0.1063 | 0.9778 | 0.6595 | 0.9112 | 0.2034 | New best |
+| 9 | 0.0929 | 0.9818 | 0.6912 | 0.9115 | **0.2168** | **New best** |
+| 10 | 0.0844 | 0.9838 | 0.6941 | 0.9093 | 0.1879 | No improvement (1/2) |
+
+### 4.5.3) Stratified / iterative multi-label train-dev split
+
+**Motivation:** For a multi-label problem, ordinary random splitting can produce a dev set whose distribution of the 26 paraphrase types differs substantially from the training set. Standard train_test_split randomly samples rows, but it does not try to preserve the frequency of each individual label across train and dev. A better approach would preserve label distributions across train/dev as much as possible. The multi-label stratification algorithm attempts to preserve the proportion of each label across the splits, rather than treating the entire [0,1,0,...] vector as one categorical class. This gives a more reliable evaluation.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3240 | 0.9068 | 0.0215 | 0.9073 | 0.0246 | New best |
+| 2 | 0.2568 | 0.9138 | 0.0831 | 0.9130 | 0.0742 | New best |
+| 3 | 0.2358 | 0.9225 | 0.1778 | 0.9151 | 0.1108 | New best |
+| 4 | 0.2092 | 0.9340 | 0.2951 | 0.9113 | 0.1684 | New best |
+| 5 | 0.1815 | 0.9508 | 0.4291 | 0.9162 | 0.2076 | New best |
+| 6 | 0.1535 | 0.9585 | 0.5010 | 0.9131 | 0.2208 | New best |
+| 7 | 0.1288 | 0.9674 | 0.5768 | 0.9144 | **0.2243** | **New best** |
+| 8 | 0.1108 | 0.9735 | 0.6426 | 0.9127 | 0.2228 | No improvement (1/2) |
+| 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
+| 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
+
+### 4.5.4) Dropout regularization + gradient clipping
+
+**Motivation:** In baseline, the classification head directly passes the BART sentence-pair representation to the final linear classifier, which may allow the model to rely too heavily on specific features and potentially overfit the training data. To improve generalization, dropout is added to the BART representation before the classification layer. In addition, gradient clipping is applied after backpropagation and before the optimizer update. This limits excessively large gradients and helps make fine-tuning more stable, particularly when updating a large pretrained Transformer model.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3374 | 0.9061 | 0.0167 | 0.9067 | 0.0188 | New best |
+| 2 | 0.2640 | 0.9122 | 0.0679 | 0.9117 | 0.0645 | New best |
+| 3 | 0.2385 | 0.9214 | 0.1692 | 0.9135 | 0.1022 | New best |
+| 4 | 0.2116 | 0.9348 | 0.2972 | 0.9127 | 0.1679 | New best |
+| 5 | 0.1825 | 0.9460 | 0.4038 | 0.9113 | 0.1897 | New best |
+| 6 | 0.1578 | 0.9560 | 0.5032 | 0.9119 | **0.2165** | **New best** |
+| 7 | 0.1375 | 0.9620 | 0.5834 | 0.9104 | 0.2084 | No improvement (1/2) |
+| 8 | 0.1186 | 0.9705 | 0.6384 | 0.9107 | **0.2219** | **New best** |
+| 9 | 0.1052 | 0.9729 | 0.6567 | 0.9114 | 0.2168 | No improvement (1/2) |
+| 10 | 0.0977 | 0.9768 | 0.6762 | 0.9139 | 0.2162 | No improvement (2/2) |
+
+### 4.5.5) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
+
+**Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
+
+### 4.5.6) Class-weighted BCE
+
+**Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. This should particularly help classes that appear rarely.
+
+## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
 
