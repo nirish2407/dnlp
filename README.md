@@ -225,7 +225,7 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 4 | 0.2092 | 0.9340 | 0.2951 | 0.9113 | 0.1684 | New best |
 | 5 | 0.1815 | 0.9508 | 0.4291 | 0.9162 | 0.2076 | New best |
 | 6 | 0.1535 | 0.9585 | 0.5010 | 0.9131 | 0.2208 | New best |
-| 7 | 0.1288 | 0.9674 | 0.5768 | 0.9144 | **0.2243** | **New best** |
+| 7 | 0.1288 | 0.9674 | 0.5768 | 0.9144 | 0.2243 | New best |
 | 8 | 0.1108 | 0.9735 | 0.6426 | 0.9127 | 0.2228 | No improvement (1/2) |
 | 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
 | 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
@@ -241,7 +241,7 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 3 | 0.2385 | 0.9214 | 0.1692 | 0.9135 | 0.1022 | New best |
 | 4 | 0.2116 | 0.9348 | 0.2972 | 0.9127 | 0.1679 | New best |
 | 5 | 0.1825 | 0.9460 | 0.4038 | 0.9113 | 0.1897 | New best |
-| 6 | 0.1578 | 0.9560 | 0.5032 | 0.9119 | **0.2165** | **New best** |
+| 6 | 0.1578 | 0.9560 | 0.5032 | 0.9119 | 0.2165 | New best |
 | 7 | 0.1375 | 0.9620 | 0.5834 | 0.9104 | 0.2084 | No improvement (1/2) |
 | 8 | 0.1186 | 0.9705 | 0.6384 | 0.9107 | **0.2219** | **New best** |
 | 9 | 0.1052 | 0.9729 | 0.6567 | 0.9114 | 0.2168 | No improvement (1/2) |
@@ -250,6 +250,19 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 ### 4.5.5) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.3375 | 0.9061 | 0.0174 | 0.9064 | 0.0194 | New best |
+| 2 | 0.2638 | 0.9126 | 0.0711 | 0.9121 | 0.0631 | New best |
+| 3 | 0.2383 | 0.9216 | 0.1778 | 0.9150 | 0.1218 | New best |
+| 4 | 0.2133 | 0.9316 | 0.2781 | 0.9127 | 0.1572 | New best |
+| 5 | 0.1878 | 0.9425 | 0.3763 | 0.9111 | 0.1835 | New best |
+| 6 | 0.1669 | 0.9516 | 0.4761 | 0.9113 | 0.2163 | New best |
+| 7 | 0.1469 | 0.9600 | 0.5463 | 0.9112 | 0.2137 | No improvement (1/2) |
+| 8 | 0.1291 | 0.9668 | 0.6073 | 0.9118 | 0.2205 | New best |
+| 9 | 0.1155 | 0.9699 | 0.6190 | 0.9148 | **0.2267** | **New best** |
+| 10 | 0.1082 | 0.9723 | 0.6174 | 0.9148 | 0.2241 | No improvement (1/2) |
 
 ### 4.5.6) Class-weighted BCE
 

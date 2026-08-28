@@ -28,7 +28,6 @@ class BartWithClassifier(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
         self.classifier = nn.Linear(self.bart.config.hidden_size, num_labels)
-        self.sigmoid = nn.Sigmoid()
 
     def forward(self, input_ids, attention_mask=None):
         # Use the BartModel to obtain the last hidden state
@@ -44,9 +43,7 @@ class BartWithClassifier(nn.Module):
         # Add an additional fully connected layer to obtain the logits
         logits = self.classifier(cls_output)
 
-        # Return the probabilities
-        probabilities = self.sigmoid(logits)
-        return probabilities
+        return logits
 
 def create_binary_labels(dataset):
 
@@ -236,12 +233,7 @@ def train_model(model, train_data, dev_data, device):
         num_training_steps=total_steps
     )
 
-    # Using BCELoss because Sigmoid is already applied in the model
-    # Binary Cross Entropy loss is used because this is a multi-label classification task.
-    # Each of the 26 paraphrase types is treated as an independent binary prediction.
-    # Since the model already applies a Sigmoid activation to its outputs,
-    # BCELoss is appropriate instead of BCEWithLogitsLoss.
-    criterion = nn.BCELoss()
+    criterion = nn.BCEWithLogitsLoss()
 
     # Number of consecutive epochs without improvement
     # before training is stopped.
@@ -287,14 +279,15 @@ def train_model(model, train_data, dev_data, device):
             optimizer.zero_grad()
 
             # Perform a forward pass through the BART model.
-            # The model returns one probability for each of the 26 paraphrase types.
+            # The model returns one raw logit for each of the 26 paraphrase types.
             outputs = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask
             )
 
-            # Compute the Binary Cross Entropy loss between the predicted
-            # probabilities and the ground-truth binary label vectors.
+            # Compute Binary Cross Entropy loss directly from the raw logits
+            # and the ground-truth binary label vectors.
+            # BCEWithLogitsLoss applies the sigmoid internally.
             loss = criterion(outputs, labels)
 
             # Perform backpropagation.
@@ -434,7 +427,7 @@ def test_model(model, test_data, test_ids, device):
             attention_mask = attention_mask.to(device)
 
             # Perform a forward pass through the trained model.
-            # The model returns a probability (after Sigmoid activation) for each of the 26 paraphrase types.
+            # The model returns a raw logit for each of the 26 paraphrase types.
             outputs = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask
@@ -448,7 +441,8 @@ def test_model(model, test_data, test_ids, device):
             # The resulting tensor is converted to integers,
             # moved back to the CPU, transformed into a NumPy array,
             # and finally converted into a Python list.
-            preds = (outputs > 0.5).int().cpu().numpy()
+            probs = torch.sigmoid(outputs)
+            preds = (probs > 0.5).int()
 
             # Append the predictions from the current batch to the
             # overall prediction list while preserving the original order.
@@ -484,7 +478,8 @@ def evaluate_model(model, test_data, device):
             attention_mask = attention_mask.to(device)
 
             outputs = model(input_ids=input_ids, attention_mask=attention_mask)
-            predicted_labels = (outputs > 0.5).int()
+            probs = torch.sigmoid(outputs)
+            predicted_labels = (probs > 0.5).int()
 
             all_pred.append(predicted_labels)
             all_labels.append(labels)
