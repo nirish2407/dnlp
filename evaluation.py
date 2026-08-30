@@ -58,8 +58,13 @@ def model_eval_multitask(
                 b_mask1 = b_mask1.to(device)
                 b_ids2 = b_ids2.to(device)
                 b_mask2 = b_mask2.to(device)
+                # Present only when the dataset was built with pair_encoding=True
+                # (cross-encoder). None keeps the bi-encoder path unchanged.
+                b_tt1 = batch.get("token_type_ids_1")
+                if b_tt1 is not None:
+                    b_tt1 = b_tt1.to(device)
 
-                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2)
+                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2, b_tt1)
                 y_hat = logits.sigmoid().round().flatten().cpu().numpy()
                 b_labels = b_labels.flatten().cpu().numpy()
 
@@ -226,8 +231,13 @@ def model_eval_test_multitask(
                 b_mask1 = b_mask1.to(device)
                 b_ids2 = b_ids2.to(device)
                 b_mask2 = b_mask2.to(device)
+                # Present only when the dataset was built with pair_encoding=True
+                # (cross-encoder). None keeps the bi-encoder path unchanged.
+                b_tt1 = batch.get("token_type_ids_1")
+                if b_tt1 is not None:
+                    b_tt1 = b_tt1.to(device)
 
-                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2)
+                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2, b_tt1)
                 y_hat = logits.sigmoid().round().flatten().cpu().numpy()
 
                 quora_y_pred.extend(y_hat)
@@ -333,8 +343,15 @@ def test_model_multitask(args, model, device):
         sst_dev_data, shuffle=False, batch_size=args.batch_size, collate_fn=sst_dev_data.collate_fn
     )
 
-    quora_test_data = SentencePairTestDataset(quora_test_data, args)
-    quora_dev_data = SentencePairDataset(quora_dev_data, args)
+    # Mirror the training-time encoding so the cross-encoder sees joint inputs.
+    _pair_enc = getattr(args, "para_mode", "bi") == "cross"
+    _max_len = getattr(args, "max_length", 128)
+    quora_test_data = SentencePairTestDataset(
+        quora_test_data, args, pair_encoding=_pair_enc, max_length=_max_len
+    )
+    quora_dev_data = SentencePairDataset(
+        quora_dev_data, args, pair_encoding=_pair_enc, max_length=_max_len
+    )
 
     quora_test_dataloader = DataLoader(
         quora_test_data,

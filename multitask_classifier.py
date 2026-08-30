@@ -11,7 +11,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
-from torch.utils.data import DataLoader
+from torch.optim.lr_scheduler import LambdaLR
+from torch.utils.data import DataLoader, Subset
 from tqdm import tqdm
 
 from bert import BertModel
@@ -22,6 +23,7 @@ from datasets import (
 )
 from evaluation import model_eval_multitask, test_model_multitask
 from optimizer import AdamW
+from qqp_augment import augment_train
 
 TQDM_DISABLE = False
 
@@ -64,13 +66,15 @@ class MultitaskBERT(nn.Module):
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
-        ### TODO
-
-        # QQP
-        self.paraphrase_classifier = nn.Linear(BERT_HIDDEN_SIZE * 2, 1)
+        # QQP head.
+        #   'cross' : one joint pass over [CLS] q1 [SEP] q2 [SEP] -> 768-d [CLS]
+        #   'bi'    : two Siamese passes, concatenated -> 1536-d (the Part 1 baseline)
+        self.para_mode = getattr(config, "para_mode", "bi")
+        para_in = BERT_HIDDEN_SIZE if self.para_mode == "cross" else BERT_HIDDEN_SIZE * 2
+        self.paraphrase_classifier = nn.Linear(para_in, 1)
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
 
-    def forward(self, input_ids, attention_mask):
+    def forward(self, input_ids, attention_mask, token_type_ids=None):
         """Takes a batch of sentences and produces embeddings for them."""
 
         # The final BERT embedding is the hidden state of [CLS] token (the first token).
@@ -80,7 +84,7 @@ class MultitaskBERT(nn.Module):
         # (e.g., by adding other layers).
         ### TODO
 
-        return self.bert(input_ids, attention_mask)["pooler_output"]
+        return self.bert(input_ids, attention_mask, token_type_ids)["pooler_output"]
 
     def predict_sentiment(self, input_ids, attention_mask):
         """
@@ -93,14 +97,25 @@ class MultitaskBERT(nn.Module):
         ### TODO
         raise NotImplementedError
 
-    def predict_paraphrase(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
+    def predict_paraphrase(
+        self,
+        input_ids_1,
+        attention_mask_1,
+        input_ids_2,
+        attention_mask_2,
+        token_type_ids_1=None,
+    ):
         """
         Given a batch of pairs of sentences, outputs a single logit for predicting whether they are paraphrases.
         Note that your output should be unnormalized (a logit); it will be passed to the sigmoid function
         during evaluation, and handled as a logit by the appropriate loss function.
         Dataset: Quora
         """
-        ### TODO
+        if self.para_mode == "cross":
+            # input_ids_1 already holds the joint sequence [CLS] q1 [SEP] q2 [SEP];
+            # the *_2 arguments are unused in this mode.
+            pooled = self.forward(input_ids_1, attention_mask_1, token_type_ids_1)
+            return self.paraphrase_classifier(self.dropout(pooled))
 
         emb1 = self.dropout(self.forward(input_ids_1, attention_mask_1))
         emb2 = self.dropout(self.forward(input_ids_2, attention_mask_2))
@@ -129,6 +144,86 @@ class MultitaskBERT(nn.Module):
         """
         ### TODO
         raise NotImplementedError
+
+
+def _init_module(module, std):
+    """BERT's original initialization (Devlin et al., 2019)."""
+    if isinstance(module, nn.Linear):
+        module.weight.data.normal_(mean=0.0, std=std)
+        if module.bias is not None:
+            module.bias.data.zero_()
+    elif isinstance(module, nn.Embedding):
+        module.weight.data.normal_(mean=0.0, std=std)
+    elif isinstance(module, nn.LayerNorm):
+        module.bias.data.zero_()
+        module.weight.data.fill_(1.0)
+
+
+def reinit_top_layers(model, n_layers):
+    """Re-initialize the top n encoder layers + pooler.
+
+    Zhang et al., "Revisiting Few-sample BERT Fine-tuning" (ICLR 2021): BERT's top
+    layers are the most MLM/NSP-specialized and transfer worst. Re-initializing them
+    improves mean performance and reduces variance across seeds.
+    """
+    if n_layers <= 0:
+        return 0
+    std = getattr(model.bert.config, "initializer_range", 0.02)
+    for layer in model.bert.bert_layers[-n_layers:]:
+        layer.apply(lambda m: _init_module(m, std))
+    _init_module(model.bert.pooler_dense, std)
+    return n_layers
+
+
+def build_optimizer(model, lr, weight_decay):
+    """AdamW with decay disabled on biases and LayerNorm weights (standard practice)."""
+    no_decay = ("bias", "layer_norm", "LayerNorm")
+    decay, no_decay_params = [], []
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        (no_decay_params if any(k in name for k in no_decay) else decay).append(param)
+    return AdamW(
+        [
+            {"params": decay, "weight_decay": weight_decay},
+            {"params": no_decay_params, "weight_decay": 0.0},
+        ],
+        lr=lr,
+    )
+
+
+def build_scheduler(optimizer, num_training_steps, warmup_ratio):
+    """Linear warmup then linear decay to zero."""
+    warmup_steps = max(1, int(num_training_steps * warmup_ratio))
+
+    def lr_lambda(step):
+        if step < warmup_steps:
+            return step / warmup_steps
+        remaining = num_training_steps - warmup_steps
+        return max(0.0, (num_training_steps - step) / max(1, remaining))
+
+    return LambdaLR(optimizer, lr_lambda)
+
+
+def autocast_ctx(args, device):
+    """bf16 autocast on CUDA (A100-native, no GradScaler needed); no-op otherwise."""
+    enabled = bool(getattr(args, "bf16", False)) and device.type == "cuda"
+    return torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=enabled)
+
+
+def subsample_loader(dataset, args, n):
+    """Small fixed subset for the per-epoch train-set evaluation."""
+    if n <= 0 or n >= len(dataset):
+        indices = list(range(len(dataset)))
+    else:
+        g = np.random.RandomState(args.seed)
+        indices = g.choice(len(dataset), size=n, replace=False).tolist()
+    return DataLoader(
+        Subset(dataset, indices),
+        shuffle=False,
+        batch_size=args.batch_size,
+        collate_fn=dataset.collate_fn,
+    )
 
 
 def save_model(model, optimizer, args, config, filepath):
@@ -191,9 +286,29 @@ def train_multitask(args):
     # to transform the the data labels into binaries (as required in the bart_detection.py script)
 
     # QQP dataset
+    quora_train_eval_dataloader = None
     if args.task == "qqp" or args.task == "multitask":
-        quora_train_data = SentencePairDataset(quora_train_data, args)
-        quora_dev_data = SentencePairDataset(quora_dev_data, args)
+        pair_enc = args.para_mode == "cross"
+        # --- Phase 1: relational augmentation (TRAIN SPLIT ONLY) -------------
+        if args.aug_closure or args.aug_swap or args.aug_derived_neg:
+            quora_train_data = augment_train(
+                quora_train_data,
+                use_closure=args.aug_closure,
+                use_derived_neg=args.aug_derived_neg,
+                use_swap=args.aug_swap,
+                cap=args.closure_cap,
+                closure_weight=args.closure_weight,
+                closure_frac=args.closure_frac,
+                balance=args.closure_balance,
+                replace_frac=args.replace_frac,
+                seed=args.seed,
+            )
+        quora_train_data = SentencePairDataset(
+            quora_train_data, args, pair_encoding=pair_enc, max_length=args.max_length
+        )
+        quora_dev_data = SentencePairDataset(
+            quora_dev_data, args, pair_encoding=pair_enc, max_length=args.max_length
+        )
         quora_train_dataloader = DataLoader(
             quora_train_data, shuffle=True, batch_size=args.batch_size,
             collate_fn=quora_train_data.collate_fn,
@@ -201,6 +316,11 @@ def train_multitask(args):
         quora_dev_dataloader = DataLoader(
             quora_dev_data, shuffle=False, batch_size=args.batch_size,
             collate_fn=quora_dev_data.collate_fn,
+        )
+        # Scoring all 135k train pairs every epoch roughly doubles epoch time for a
+        # number nobody reads; a fixed subsample is enough to watch for overfitting.
+        quora_train_eval_dataloader = subsample_loader(
+            quora_train_data, args, args.train_eval_samples
         )
 
     # Init model
@@ -210,6 +330,7 @@ def train_multitask(args):
         "data_dir": ".",
         "option": args.option,
         "local_files_only": args.local_files_only,
+        "para_mode": args.para_mode,
     }
 
     config = SimpleNamespace(**config)
@@ -222,11 +343,33 @@ def train_multitask(args):
     print(separator)
 
     model = MultitaskBERT(config)
+    n_reinit = reinit_top_layers(model, args.reinit_layers)
+    if n_reinit:
+        print(f"Re-initialized the top {n_reinit} BERT layer(s) + pooler.")
     model = model.to(device)
 
     lr = args.lr
-    optimizer = AdamW(model.parameters(), lr=lr)
+    optimizer = build_optimizer(model, lr, args.weight_decay)
+
+    steps_per_epoch = {
+        "sst": len(sst_train_dataloader) if sst_train_dataloader else 0,
+        "qqp": len(quora_train_dataloader) if quora_train_dataloader else 0,
+        "sts": len(sts_train_dataloader) if sts_train_dataloader else 0,
+        "etpc": len(etpc_train_dataloader) if etpc_train_dataloader else 0,
+    }.get(args.task, 0)
+    total_steps = max(1, steps_per_epoch * args.epochs)
+    scheduler = (
+        build_scheduler(optimizer, total_steps, args.warmup_ratio)
+        if args.warmup_ratio > 0
+        else None
+    )
+    print(
+        f"optimizer: AdamW(lr={lr}, wd={args.weight_decay}) | "
+        f"steps={total_steps} | warmup_ratio={args.warmup_ratio} | "
+        f"clip={args.clip_grad} | bf16={args.bf16} | para_mode={args.para_mode}"
+    )
     best_dev_acc = float("-inf")
+    epochs_no_improve = 0
 
     # Run for the specified number of epochs
     for epoch in range(args.epochs):
@@ -276,13 +419,26 @@ def train_multitask(args):
                     batch["attention_mask_2"].to(device),
                     batch["labels"].to(device),
                 )
+                b_tt1 = batch["token_type_ids_1"].to(device)
+                b_w = batch.get("weights")
+                if b_w is not None:
+                    b_w = b_w.to(device).view(-1)
                 optimizer.zero_grad()
-                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2)
-                loss = F.binary_cross_entropy_with_logits(
-                    logits.squeeze(), b_labels.float().squeeze()
-                )
+                with autocast_ctx(args, device):
+                    logits = model.predict_paraphrase(
+                        b_ids1, b_mask1, b_ids2, b_mask2, b_tt1
+                    )
+                    # view(-1) rather than squeeze(): a trailing batch of size 1
+                    # would otherwise collapse to a 0-d tensor.
+                    loss = F.binary_cross_entropy_with_logits(
+                        logits.view(-1), b_labels.float().view(-1), weight=b_w
+                    )
                 loss.backward()
+                if args.clip_grad > 0:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip_grad)
                 optimizer.step()
+                if scheduler is not None:
+                    scheduler.step()
                 train_loss += loss.item()
                 num_batches += 1
 
@@ -296,7 +452,7 @@ def train_multitask(args):
         quora_train_acc, _, _, sst_train_acc, _, _, sts_train_corr, _, _, etpc_train_acc, _, _ = (
             model_eval_multitask(
                 sst_train_dataloader,
-                quora_train_dataloader,
+                quora_train_eval_dataloader,
                 sts_train_dataloader,
                 etpc_train_dataloader,
                 model=model,
@@ -329,9 +485,26 @@ def train_multitask(args):
             f"Epoch {epoch+1:02} ({args.task}): train loss :: {train_loss:.3f}, train :: {train_acc:.3f}, dev :: {dev_acc:.3f}"
         )
 
-        if dev_acc > best_dev_acc:
+        # Best-checkpoint saving: the file on disk is always the best epoch, so
+        # early stopping never costs accuracy -- only the epochs after the plateau.
+        if dev_acc > best_dev_acc + args.early_stop_min_delta:
             best_dev_acc = dev_acc
+            epochs_no_improve = 0
             save_model(model, optimizer, args, config, args.filepath)
+        else:
+            epochs_no_improve += 1
+            if args.early_stop_patience > 0:
+                print(
+                    f"  no improvement over {best_dev_acc:.4f} "
+                    f"({epochs_no_improve}/{args.early_stop_patience})"
+                )
+                if epochs_no_improve >= args.early_stop_patience:
+                    print(
+                        f"Early stopping at epoch {epoch+1}: dev has not improved by "
+                        f">{args.early_stop_min_delta} for {epochs_no_improve} epoch(s). "
+                        f"Best dev :: {best_dev_acc:.4f}"
+                    )
+                    break
 
 
 def test_model(args):
@@ -484,13 +657,101 @@ def get_args():
     )
     parser.add_argument("--local_files_only", action="store_true")
 
+    # --- Part 2 / Phase 0 ---------------------------------------------------
+    parser.add_argument(
+        "--para_mode",
+        type=str,
+        choices=("cross", "bi"),
+        default="cross",
+        help="QQP head. 'cross': one joint pass over [CLS] q1 [SEP] q2 [SEP] (Part 2). "
+        "'bi': two Siamese passes concatenated (reproduces the Part 1 baseline).",
+    )
+    parser.add_argument(
+        "--max_length",
+        type=int,
+        default=128,
+        help="max wordpieces for the joint pair encoding (p99 of QQP pairs is 56 words)",
+    )
+    parser.add_argument(
+        "--warmup_ratio", type=float, default=0.06, help="0 disables the LR schedule"
+    )
+    parser.add_argument("--weight_decay", type=float, default=0.01)
+    parser.add_argument("--clip_grad", type=float, default=1.0, help="0 disables clipping")
+    parser.add_argument(
+        "--bf16", action="store_true", help="bf16 autocast on CUDA (A100-native)"
+    )
+    parser.add_argument(
+        "--reinit_layers",
+        type=int,
+        default=0,
+        help="re-initialize the top N BERT layers + pooler (Zhang et al., ICLR 2021)",
+    )
+    # --- Phase 1: relational augmentation (train split only) ---------------
+    parser.add_argument("--aug_closure", action="store_true",
+                        help="add transitive-closure positives (99.86%% precise on dev)")
+    parser.add_argument("--aug_derived_neg", action="store_true",
+                        help="add derived negatives (only 77.4%% precise -- expected to hurt)")
+    parser.add_argument("--aug_swap", action="store_true",
+                        help="add (b,a,y) for every (a,b,y); the relation is symmetric")
+    parser.add_argument("--closure_cap", type=int, default=60,
+                        help="skip components larger than this (largest is 96)")
+    parser.add_argument("--closure_weight", type=float, default=1.0,
+                        help="per-example loss weight for derived pairs")
+    parser.add_argument("--closure_frac", type=float, default=1.0,
+                        help="keep only this fraction of derived pairs (dose-response)")
+    parser.add_argument("--closure_balance", type=str, choices=("none", "replace"),
+                        default="none",
+                        help="'replace': swap labelled positives for derived ones, "
+                             "holding row count and positive rate fixed")
+    parser.add_argument("--replace_frac", type=float, default=0.5)
+
+    parser.add_argument(
+        "--exp_tag",
+        type=str,
+        default="",
+        help="unique label for this run; appended to the checkpoint filename. "
+        "REQUIRED when several experiments share the same flags but differ in "
+        "their VALUES (e.g. --closure_frac / --closure_weight / --closure_balance) "
+        "-- without it they all write to the same .pt and clobber each other.",
+    )
+    parser.add_argument(
+        "--early_stop_patience",
+        type=int,
+        default=0,
+        help="stop after N epochs without dev improvement (0 = disabled). "
+        "Use >=2: dev noise on 33.8k examples is ~+/-0.002, so patience=1 can kill "
+        "a run mid-climb (e1a gained only +0.001 at epoch 3, then +0.003 at epoch 4).",
+    )
+    parser.add_argument(
+        "--early_stop_min_delta",
+        type=float,
+        default=0.0,
+        help="improvement below this counts as no improvement",
+    )
+    parser.add_argument(
+        "--train_eval_samples",
+        type=int,
+        default=5000,
+        help="subsample size for the per-epoch train-set evaluation (0 = full set)",
+    )
+
     args = parser.parse_args()
     return args
 
 
 if __name__ == "__main__":
     args = get_args()
-    args.filepath = f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}.pt"  # save path
+    # The tag must make the path unique: aug FLAGS alone are not enough, since
+    # e4/e5/e5b/e5c/e6 all pass --aug_closure and differ only in its parameters.
+    _tag = args.exp_tag or (
+        f"{'-clo' if args.aug_closure else ''}{'-swp' if args.aug_swap else ''}"
+        f"{'-dneg' if args.aug_derived_neg else ''}"
+        f"-f{args.closure_frac}-w{args.closure_weight}-b{args.closure_balance}"
+    )
+    args.filepath = (
+        f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}"
+        f"-{args.para_mode}-ri{args.reinit_layers}-{_tag}-s{args.seed}.pt"
+    )  # save path
     seed_everything(args.seed)  # fix the seed for reproducibility
     train_multitask(args)
     test_model(args)

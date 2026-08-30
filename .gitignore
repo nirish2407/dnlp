@@ -168,3 +168,8 @@ cython_debug/
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
+# --- QQP Part 2 ---
+# Course handout, not our work
+SS26_dnlp_ProjectDescription*
+# External datasets: re-downloadable, see QQP_DATASETS.md
+data/external/

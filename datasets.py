@@ -106,10 +106,15 @@ class SentenceClassificationTestDataset(Dataset):
 
 
 class SentencePairDataset(Dataset):
-    def __init__(self, dataset, args, isRegression=False):
+    def __init__(self, dataset, args, isRegression=False, pair_encoding=False, max_length=128):
         self.dataset = dataset
         self.p = args
         self.isRegression = isRegression
+        # pair_encoding=True emits a joint cross-encoder input
+        #   [CLS] s1 [SEP] s2 [SEP]  in the *_1 slots, with real token_type_ids.
+        # Default False keeps the original bi-encoder behaviour byte-for-byte.
+        self.pair_encoding = pair_encoding
+        self.max_length = max_length
         self.tokenizer = BertTokenizer.from_pretrained(
             "bert-base-uncased", local_files_only=args.local_files_only
         )
@@ -125,8 +130,19 @@ class SentencePairDataset(Dataset):
         sent2 = [x[1] for x in data]
         labels = [x[2] for x in data]
         sent_ids = [x[3] for x in data]
+        # Optional 5th field: per-example loss weight (Phase 1 augmentation).
+        # Rows without it default to 1.0, so untouched datasets behave identically.
+        weights = [x[4] if len(x) > 4 else 1.0 for x in data]
 
-        encoding1 = self.tokenizer(sent1, return_tensors="pt", padding=True, truncation=True)
+        if self.pair_encoding:
+            # Joint encoding: [CLS] s1 [SEP] s2 [SEP]. The tokenizer handles [SEP]
+            # placement and longest-first truncation, and emits the segment ids.
+            encoding1 = self.tokenizer(
+                sent1, sent2, return_tensors="pt", padding=True,
+                truncation=True, max_length=self.max_length,
+            )
+        else:
+            encoding1 = self.tokenizer(sent1, return_tensors="pt", padding=True, truncation=True)
         encoding2 = self.tokenizer(sent2, return_tensors="pt", padding=True, truncation=True)
 
         token_ids = torch.LongTensor(encoding1["input_ids"])
@@ -150,6 +166,7 @@ class SentencePairDataset(Dataset):
             attention_mask2,
             labels,
             sent_ids,
+            torch.tensor(weights, dtype=torch.float),
         )
 
     def collate_fn(self, all_data):
@@ -162,6 +179,7 @@ class SentencePairDataset(Dataset):
             attention_mask2,
             labels,
             sent_ids,
+            weights,
         ) = self.pad_data(all_data)
 
         batched_data = {
@@ -173,15 +191,18 @@ class SentencePairDataset(Dataset):
             "attention_mask_2": attention_mask2,
             "labels": labels,
             "sent_ids": sent_ids,
+            "weights": weights,
         }
 
         return batched_data
 
 
 class SentencePairTestDataset(Dataset):
-    def __init__(self, dataset, args):
+    def __init__(self, dataset, args, pair_encoding=False, max_length=128):
         self.dataset = dataset
         self.p = args
+        self.pair_encoding = pair_encoding
+        self.max_length = max_length
         self.tokenizer = BertTokenizer.from_pretrained(
             "bert-base-uncased", local_files_only=args.local_files_only
         )
@@ -197,7 +218,13 @@ class SentencePairTestDataset(Dataset):
         sent2 = [x[1] for x in data]
         sent_ids = [x[2] for x in data]
 
-        encoding1 = self.tokenizer(sent1, return_tensors="pt", padding=True, truncation=True)
+        if self.pair_encoding:
+            encoding1 = self.tokenizer(
+                sent1, sent2, return_tensors="pt", padding=True,
+                truncation=True, max_length=self.max_length,
+            )
+        else:
+            encoding1 = self.tokenizer(sent1, return_tensors="pt", padding=True, truncation=True)
         encoding2 = self.tokenizer(sent2, return_tensors="pt", padding=True, truncation=True)
 
         token_ids = torch.LongTensor(encoding1["input_ids"])

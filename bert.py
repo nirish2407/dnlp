@@ -182,7 +182,7 @@ class BertModel(BertPreTrainedModel):
 
         self.init_weights()
 
-    def embed(self, input_ids):
+    def embed(self, input_ids, token_type_ids=None):
         input_shape = input_ids.size()
         seq_length = input_shape[1]
 
@@ -198,9 +198,13 @@ class BertModel(BertPreTrainedModel):
         ### TODO
 
 
-        # Get token type ids, since we are not considering token type,
-        # this is just a placeholder.
-        tk_type_ids = torch.zeros(input_shape, dtype=torch.long, device=input_ids.device)
+        # Token type (segment) ids. For a single sentence these are all 0; for a
+        # sentence pair encoded as [CLS] a [SEP] b [SEP] the second segment is 1,
+        # which activates BERT's pretrained segment-B embedding.
+        if token_type_ids is None:
+            tk_type_ids = torch.zeros(input_shape, dtype=torch.long, device=input_ids.device)
+        else:
+            tk_type_ids = token_type_ids
         tk_type_embeds = self.tk_type_embedding(tk_type_ids)
 
         ### TODO
@@ -231,13 +235,15 @@ class BertModel(BertPreTrainedModel):
 
         return hidden_states
 
-    def forward(self, input_ids, attention_mask):
+    def forward(self, input_ids, attention_mask, token_type_ids=None):
         """
         input_ids: [batch_size, seq_len], seq_len is the max length of the batch
         attention_mask: same size as input_ids, 1 represents non-padding tokens, 0 represents padding tokens
+        token_type_ids: same size as input_ids; 0 for segment A, 1 for segment B.
+            Defaults to all-zeros, which reproduces the single-sentence behaviour.
         """
         # get the embedding for each input token
-        embedding_output = self.embed(input_ids=input_ids)
+        embedding_output = self.embed(input_ids=input_ids, token_type_ids=token_type_ids)
 
         # feed to a transformer (a stack of BertLayers)
         sequence_output = self.encode(embedding_output, attention_mask=attention_mask)
