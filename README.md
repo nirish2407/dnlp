@@ -65,34 +65,34 @@ the model must determine **which paraphrase types occur between them**.
 
 The **Extended Paraphrase Typology Corpus (ETPC)** defines **26 fine-grained paraphrase types**, organized into six higher-level groups. A sentence pair may contain multiple paraphrase types from below simultaneously.
 
-| # | Paraphrase Type | Higher-Level Group | Description |
-|---:|---|---|---|
-| 1 | Derivational Changes | Morphology-based changes | Changes involving derivational morphology. |
-| 2 | Inflectional Changes | Morphology-based changes | Changes involving inflectional morphology. |
-| 3 | Modal Verb Changes | Morphology-based changes | Changes involving modal verbs. |
-| 4 | Spelling Changes | Lexicon-based changes | Changes in spelling while preserving the intended meaning. |
-| 5 | Change of Format | Lexicon-based changes | Changes in the textual/formatted representation. |
-| 6 | Same Polarity Substitution (contextual) | Lexicon-based changes | Context-dependent substitution with the same polarity. |
-| 7 | Same Polarity Substitution (habitual) | Lexicon-based changes | Conventional/habitual substitution with the same polarity. |
-| 8 | Same Polarity Substitution (named ent.) | Lexicon-based changes | Substitution involving named entities while preserving polarity. |
-| 9 | Converse Substitution | Lexico-syntactic based changes | Reversing the semantic roles of an action, e.g. subject/object reversal. |
-| 10 | Opposite Polarity Substitution (contextual) | Lexico-syntactic based changes | Context-dependent substitution with opposite polarity. |
-| 11 | Opposite Polarity Substitution (habitual) | Lexico-syntactic based changes | Conventional/habitual substitution with opposite polarity. |
-| 12 | Synthetic/analytic substitution | Lexico-syntactic based changes | Replacing a synthetic expression with an analytic expression, or vice versa. |
-| 13 | Coordination Changes | Syntax-based changes | Changes in coordination structures. |
-| 14 | Diathesis Alternation | Syntax-based changes | Changes in the grammatical realization of semantic roles, e.g. active/passive alternation. |
-| 15 | Ellipsis | Syntax-based changes | Omitting information that can be recovered from context. |
-| 16 | Negation Switching | Syntax-based changes | Switching between affirmative and negative constructions. |
-| 17 | Subordination and Nesting Changes | Syntax-based changes | Changes in subordination or syntactic nesting. |
-| 18 | Direct/Indirect Style Alternations | Discourse-based changes | Changes between direct and indirect styles. |
-| 19 | Punctuation Changes | Discourse-based changes | Changes in punctuation. |
-| 20 | Syntax/Discourse Structure Changes | Discourse-based changes | Changes affecting syntactic or discourse-level organization. |
-| 21 | Entailment | Extremes | One expression entails another. |
-| 22 | Identity | Extremes | The corresponding expression remains essentially identical. |
-| 23 | Non-paraphrase | Extremes | The two expressions do not constitute a paraphrase. |
-| 24 | Addition/Deletion | Others | Addition or deletion of textual content. |
-| 25 | Change of Order | Others | Reordering of words, phrases, or larger units. |
-| 26 | Semantic-based | Others | A semantic change that does not fall into the other specific categories. |
+| Model Class | ETPC Label ID | Paraphrase Type | Higher-Level Group | Description | Positive | Negative | Class Weight | Interpretation |
+|---:|---:|---|---|---|---:|---:|---:|---|
+| 0 | 1 | Inflectional Changes | Morphology-based changes | Changes involving inflectional morphology. | 293 | 1886 | 6.4369 | Common |
+| 1 | 2 | Modal Verb Changes | Morphology-based changes | Changes involving modal verbs. | 101 | 2078 | 20.5743 | Rare |
+| 2 | 3 | Derivational Changes | Morphology-based changes | Changes involving derivational morphology. | 99 | 2080 | 21.0101 | Rare |
+| 3 | 4 | Spelling Changes | Lexicon-based changes | Changes in spelling while preserving the intended meaning. | 295 | 1884 | 6.3864 | Common |
+| 4 | 5 | Change of Format | Lexicon-based changes | Changes in the textual/formatted representation. | 383 | 1796 | 4.6893 | Common |
+| 5 | 6 | Same Polarity Substitution (contextual) | Lexicon-based changes | Context-dependent substitution with the same polarity. | 1402 | 777 | 0.5542 | 	Extremely Common |
+| 6 | 7 | Same Polarity Substitution (habitual) | Lexicon-based changes | Conventional/habitual substitution with the same polarity. | 253 | 1926 | 7.6126 | Common |
+| 7 | 8 | Same Polarity Substitution (named ent.) | Lexicon-based changes | Substitution involving named entities while preserving polarity. | 116 | 2063 | 17.7845 | Rare |
+| 8 | 9 | Converse Substitution | Lexico-syntactic based changes | Reversing the semantic roles of an action, e.g. subject/object reversal. | 2 | 2177 | 1088.5000 | ⚠️ Extremely Rare |
+| 9 | 10 | Opposite Polarity Substitution (contextual) | Lexico-syntactic based changes | Context-dependent substitution with opposite polarity. | 6 | 2173 | 362.1667 | ⚠️ Extremely Rare |
+| 10 | 11 | Opposite Polarity Substitution (habitual) | Lexico-syntactic based changes | Conventional/habitual substitution with opposite polarity. | 448 | 1731 | 3.8638 | Common |
+| 11 | 13 | Synthetic/analytic substitution | Lexico-syntactic based changes | Replacing a synthetic expression with an analytic expression, or vice versa. | 22 | 2157 | 98.0455 | Extremely Rare |
+| 12 | 14 | Diathesis Alternation | Syntax-based changes | Changes in the grammatical realization of semantic roles, e.g. active/passive alternation. | 92 | 2087 | 22.6848 | Rare |
+| 13 | 15 | Ellipsis | Syntax-based changes | Omitting information that can be recovered from context. | 10 | 2169 | 216.9000 | ⚠️ Extremely Rare |
+| 14 | 16 | Coordination Changes | Syntax-based changes | Changes in coordination structures. | 38 | 2141 | 56.3421 | Extremely Rare |
+| 15 | 17 | Subordination and Nesting Changes | Syntax-based changes | Changes in subordination or syntactic nesting. | 27 | 2152 | 79.7037 | Extremely Rare |
+| 16 | 18 | Punctuation Changes | Discourse-based changes | Changes in punctuation. | 242 | 1937 | 8.0041 | Common |
+| 17 | 21 | Direct/Indirect Style Alternations | Discourse-based changes | Changes between direct and indirect styles. | 427 | 1752 | 4.1030 | Common |
+| 18 | 22 | Syntax/Discourse Structure Changes | Discourse-based changes | Changes affecting syntactic or discourse-level organization. | 39 | 2140 | 54.8718 | Extremely Rare |
+| 19 | 24 | Addition/Deletion | Others | Addition or deletion of textual content. | 174 | 2005 | 11.5230 | Rare |
+| 20 | 25 | Change of Order | Others | Reordering of words, phrases, or larger units. | 1677 | 502 | 0.2993 | Common |
+| 21 | 26 | Semantic-based | Others | A semantic change that does not fall into the other specific categories. | 417 | 1762 | 4.2254 | Common |
+| 22 | 28 | Entailment | Extremes | One expression entails another. | 192 | 1987 | 10.3490 | Rare |
+| 23 | 29 | Identity | Extremes | The corresponding expression remains essentially identical. | 2162 | 17 | 0.0079 | ⚠️ Extremely Common |
+| 24 | 30 | Non-paraphrase | Extremes | The two expressions do not constitute a paraphrase. | 345 | 1834 | 5.3159 | Common |
+| 25 | 31 | — | — | — | 48 | 2131 | 44.3958 | Extremely Rare |
 
 The project uses the **Extended Paraphrase Typology Corpus (ETPC)**, which contains 3,900 sentence pairs annotated with the above **26 fine-grained paraphrase types**.
 
@@ -266,7 +266,22 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 
 ### 4.5.6) Class-weighted BCE
 
-**Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. This should particularly help classes that appear rarely.
+**Motivation:** ETPC has 26 paraphrase types, and they are unlikely to occur equally often. With ordinary BCE, common labels can dominate the loss. With class-weighted BCE, each class can have its own positive weight. It addresses class imbalance by assigning higher loss weights to positive labels. This encourages the model to pay more attention to underrepresented positive classes. This should particularly help classes that appear rarely. Also, instead of directly using the calculated positive-class weights, the square root of each weight is used. This reduces the magnitude of the weighting effect while retaining the relative importance of minority positive labels.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5918 | 0.9058 | 0.0144 | 0.9062 | 0.0137 | New best |
+| 2 | 0.5313 | 0.9065 | 0.0466 | 0.9066 | 0.0443 | New best |
+| 3 | 0.4941 | 0.9089 | 0.1970 | 0.9051 | 0.1445 | New best |
+| 4 | 0.4282 | 0.9168 | 0.3919 | 0.8986 | 0.1810 | New best |
+| 5 | 0.3485 | 0.9311 | 0.6043 | 0.8961 | 0.2122 | New best |
+| 6 | 0.2881 | 0.9407 | 0.7076 | 0.8917 | 0.2161 | New best |
+| 7 | 0.2302 | 0.9546 | 0.7890 | 0.8920 | 0.2169 | New best |
+| 8 | 0.1843 | 0.9634 | 0.8158 | 0.8919 | 0.2246 | New best |
+| 9 | 0.1473 | 0.9703 | 0.8584 | 0.8884 | 0.2247 | New best |
+| 10 | 0.1200 | 0.9732 | 0.8695 | 0.8918 | **0.2374** | **New best** |
+| 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
+| 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
 ## 4.5) Methodology (Improvements Part 02)
 

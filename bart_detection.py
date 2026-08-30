@@ -45,6 +45,48 @@ class BartWithClassifier(nn.Module):
 
         return logits
 
+def calculate_pos_weights(dataset):
+    """
+    Calculate one positive-class weight for each of the 26 paraphrase types.
+
+    pos_weight[class] =
+        number_of_negative_examples /
+        number_of_positive_examples
+
+    The weights are calculated from the given dataset only.
+    """
+
+    # Convert the original labels into a 26-dimensional binary matrix.
+    labels = create_binary_labels(dataset)
+
+    # Count positive examples for each class.
+    # Shape: [26]
+    positive_counts = labels.sum(axis=0)
+
+    # Total number of examples.
+    total_examples = labels.shape[0]
+
+    # Count negative examples for each class.
+    negative_counts = total_examples - positive_counts
+
+    # Calculate the positive weight for each class.
+    #
+    # If a class occurs rarely, positive_counts will be small,
+    # resulting in a larger weight.
+    # np.maximum prevents division by zero if a class happens
+    # to have no positive examples.
+    pos_weights = negative_counts / np.maximum(positive_counts, 1)
+    pos_weights = np.sqrt(pos_weights)
+
+    # Convert to a PyTorch tensor because BCEWithLogitsLoss
+    # expects pos_weight to be a tensor.
+    pos_weights = torch.tensor(
+        pos_weights,
+        dtype=torch.float
+    )
+
+    return pos_weights
+
 def create_binary_labels(dataset):
 
     # These lables will be dropped
@@ -204,7 +246,7 @@ def transform_data(dataset, max_length=512):
     # Return the prepared DataLoader.
     return loader
 
-def train_model(model, train_data, dev_data, device):
+def train_model(model, train_data, dev_data, device, pos_weight):
     """
     Train the model with early stopping based on development Macro MCC.
 
@@ -233,7 +275,9 @@ def train_model(model, train_data, dev_data, device):
         num_training_steps=total_steps
     )
 
-    criterion = nn.BCEWithLogitsLoss()
+    criterion = nn.BCEWithLogitsLoss(
+        pos_weight=pos_weight.to(device)
+    )
 
     # Number of consecutive epochs without improvement
     # before training is stopped.
@@ -577,6 +621,9 @@ def finetune_paraphrase_detection(args):
     print(f"Train samples: {len(train_dataset)}")
     print(f"Dev samples: {len(dev_dataset)}")
 
+    # Calculate class weights from Training Data ONLY
+    pos_weight = calculate_pos_weights(train_dataset)
+
     # TODO You might do a split of the train data into train/validation set here
     # (or in the csv files directly)
 
@@ -629,7 +676,7 @@ def finetune_paraphrase_detection(args):
     # Train
     # ------------------------------------------------------------
 
-    model = train_model(model, train_data, dev_data, device)
+    model = train_model(model, train_data, dev_data, device, pos_weight)
 
     print("Training finished.")
 
