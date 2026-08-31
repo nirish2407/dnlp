@@ -215,6 +215,12 @@ def run_analysis_for_tag(tag, args, device):
     )
 
     grid = {}
+    # Per-example dev predictions, kept only when --dump_predictions is set.
+    # The JSON grid stores scalar correlations, which is not enough to bootstrap:
+    # a paired bootstrap has to resample dev EXAMPLES and recompute each
+    # condition's correlation on the same resampled indices. Dumping these once
+    # makes every later bootstrap free of BERT compute.
+    dumps = {"y_dev": y_dev, "residual_dev": residual_dev, "lex_dev": lex_dev}
     for layer, method in itertools.product(range(NUM_LAYERS), POOLING_METHODS):
         u_train, v_train = train_sent1_pooled[(layer, method)], train_sent2_pooled[(layer, method)]
         u_dev, v_dev = dev_sent1_pooled[(layer, method)], dev_sent2_pooled[(layer, method)]
@@ -253,6 +259,10 @@ def run_analysis_for_tag(tag, args, device):
         residual_dev_s, _ = spearmanr(residual_dev_preds, residual_dev)
 
         key = f"layer{layer + 1}_{method}"
+        if args.dump_predictions:
+            dumps[f"cos_dev__{key}"] = cos_dev
+            dumps[f"plain_probe_dev_preds__{key}"] = plain_dev_preds
+            dumps[f"residual_probe_dev_preds__{key}"] = residual_dev_preds
         grid[key] = {
             "layer": layer + 1,
             "pooling": method,
@@ -314,7 +324,7 @@ def run_analysis_for_tag(tag, args, device):
         "lexical_overlap_pearson": lex_pearson,
         "lexical_overlap_spearman": lex_spearman,
     }
-    return results
+    return results, dumps
 
 
 def save_results(results, output_dir, filename):
@@ -407,6 +417,13 @@ def get_args():
     parser.add_argument("--local_files_only", action="store_true")
     parser.add_argument("--output_dir", type=str, default="results/")
     parser.add_argument("--plot_dir", type=str, default="results/plots/")
+    parser.add_argument(
+        "--dump_predictions", action="store_true",
+        help="Additionally write per-example dev predictions to "
+             "<output_dir>/residual_probe_preds_<tag>.npz, so residual_bootstrap.py "
+             "can compute paired confidence intervals without re-encoding. Off by "
+             "default: the JSON output is byte-for-byte unchanged either way.",
+    )
     return parser.parse_args()
 
 
@@ -415,8 +432,13 @@ def main():
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
 
     for tag in args.checkpoints:
-        results = run_analysis_for_tag(tag, args, device)
+        results, dumps = run_analysis_for_tag(tag, args, device)
         save_results(results, args.output_dir, f"residual_probe_{tag}.json")
+        if args.dump_predictions:
+            os.makedirs(args.output_dir, exist_ok=True)
+            dump_path = os.path.join(args.output_dir, f"residual_probe_preds_{tag}.npz")
+            np.savez_compressed(dump_path, **dumps)
+            print(f"Saved per-example dev predictions to {dump_path}")
         plot_single_run(results, args.plot_dir, f"residual_probe_{tag}_plot.png", tag)
 
     plot_comparison(args.output_dir, args.plot_dir)
