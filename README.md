@@ -305,6 +305,113 @@ After each training epoch, the model predicts probabilities for the complete tra
 | 9 | 0.1762 | 0.9641 | 0.8216 | 0.9036 | 0.2081 | No improvement (1/2) |
 | 10 | 0.1634 | 0.9662 | 0.8300 | 0.9069 | 0.2130 | No improvement (2/2) |
 
+### 4.5.8) Replace CLS (Token-0) pooling with Mean / Max / EOS pooling
+
+**Motivation:** BART does not use a dedicated BERT-style `[CLS]` token. Nevertheless, the original baseline uses the representation of the first token as the sentence-pair representation. This experiment keeps that approach explicitly as the `cls` pooling strategy, taking the hidden representation of token 0 and passing it through dropout and the classification layer. This provides a direct baseline against which alternative pooling strategies can be compared.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5785 | 0.9065 | 0.0241 | 0.7671 | 0.0804 | New best |
+| 2 | 0.5226 | 0.9051 | 0.0934 | 0.8433 | 0.1428 | New best |
+| 3 | 0.4710 | 0.9094 | 0.2488 | 0.8892 | 0.1730 | New best |
+| 4 | 0.4007 | 0.9188 | 0.4442 | 0.8845 | 0.1796 | New best |
+| 5 | 0.3288 | 0.9328 | 0.6187 | 0.8949 | 0.2003 | New best |
+| 6 | 0.2753 | 0.9415 | 0.6961 | 0.8977 | 0.2068 | New best |
+| 7 | 0.2320 | 0.9510 | 0.7510 | 0.9026 | 0.2068 | New best |
+| 8 | 0.1967 | 0.9573 | 0.7967 | 0.9049 | **0.2157** | **New best** |
+| 9 | 0.1762 | 0.9641 | 0.8216 | 0.9036 | 0.2081 | No improvement (1/2) |
+| 10 | 0.1634 | 0.9662 | 0.8300 | 0.9069 | 0.2130 | No improvement (2/2) |
+
+Training was stopped after **10 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 8**, which achieved a Dev MCC of **0.2157**.
+
+**Final development performance:** Accuracy = **0.905**, MCC = **0.216**.
+
+#### 4.5.8.1) Mean pooling
+
+**Motivation:** Instead of relying only on the first token representation, mean pooling aggregates the contextualized representations of all non-padding tokens. The attention mask is used to exclude padding tokens from the average. This provides the classifier with information distributed throughout the complete sentence pair and may produce a more representative global representation than relying on a single token.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5649 | 0.9072 | 0.0360 | 0.7971 | 0.1253 | New best |
+| 2 | 0.5049 | 0.9043 | 0.1838 | 0.8480 | 0.1649 | New best |
+| 3 | 0.4300 | 0.9163 | 0.4486 | 0.8808 | 0.1944 | New best |
+| 4 | 0.3386 | 0.9362 | 0.6668 | 0.8952 | 0.2170 | New best |
+| 5 | 0.2591 | 0.9526 | 0.7726 | 0.9029 | 0.2263 | New best |
+| 6 | 0.2029 | 0.9608 | 0.8103 | 0.9060 | 0.2313 | New best |
+| 7 | 0.1607 | 0.9694 | 0.8535 | 0.9077 | 0.2260 | No improvement (1/2) |
+| 8 | 0.1287 | 0.9768 | 0.8890 | 0.9095 | 0.2316 | New best |
+| 9 | 0.1076 | 0.9823 | 0.9137 | 0.9093 | **0.2354** | **New best** |
+| 10 | 0.0973 | 0.9846 | 0.9246 | 0.9109 | 0.2252 | No improvement (1/2) |
+
+The best model was restored from **Epoch 9**, which achieved the highest Dev MCC of **0.2354**.
+
+**Final development performance:** Accuracy = **0.909**, MCC = **0.235**.
+
+Among the four pooling strategies tested, **Mean pooling achieved the highest Dev MCC (0.2354)**.
+
+#### 4.5.8.2) Max pooling
+
+**Motivation:** Max pooling selects the maximum activation for each hidden dimension across all non-padding tokens. This allows the classifier to retain the strongest feature activation found anywhere in the sentence pair. Unlike mean pooling, which combines information from all tokens, max pooling emphasizes the most prominent features. This experiment evaluates whether these strongest token-level activations provide a useful representation for paraphrase-type classification.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.6041 | 0.9059 | 0.0207 | 0.7680 | 0.0703 | New best |
+| 2 | 0.5246 | 0.9061 | 0.0645 | 0.8036 | 0.0910 | New best |
+| 3 | 0.4868 | 0.9089 | 0.2045 | 0.8517 | 0.1483 | New best |
+| 4 | 0.4234 | 0.9141 | 0.4446 | 0.8576 | 0.1498 | New best |
+| 5 | 0.3437 | 0.9262 | 0.6243 | 0.8836 | 0.1556 | New best |
+| 6 | 0.2804 | 0.9410 | 0.7088 | 0.8911 | 0.1605 | New best |
+| 7 | 0.2358 | 0.9454 | 0.7285 | 0.8963 | 0.1800 | New best |
+| 8 | 0.1966 | 0.9535 | 0.7674 | 0.9003 | **0.1824** | **New best** |
+| 9 | 0.1711 | 0.9607 | 0.7867 | 0.8994 | 0.1787 | No improvement (1/2) |
+| 10 | 0.1564 | 0.9618 | 0.7911 | 0.8998 | 0.1772 | No improvement (2/2) |
+
+Training was stopped after **10 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 8**, which achieved a Dev MCC of **0.1824**.
+
+**Final development performance:** Accuracy = **0.900**, MCC = **0.182**.
+
+Max pooling performed worse than both CLS and mean pooling, reaching a best Dev MCC of **0.1824**. This suggests that max pooling may produce a representation that is less suitable for generalization in this task.
+
+#### 4.5.8.3) EOS pooling
+
+**Motivation:** BART does not contain a BERT-style `[CLS]` token, but it does use an EOS token to mark the end of the input. This experiment uses the representation of the **last EOS token** as the sentence-pair representation. When multiple EOS tokens are present, such as when encoding sentence pairs, the final EOS representation is selected. This provides a BART-specific alternative to CLS pooling while using a single contextualized token representation.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5718 | 0.9063 | 0.0274 | 0.7521 | 0.0967 | New best |
+| 2 | 0.5232 | 0.9063 | 0.0815 | 0.8391 | 0.1422 | New best |
+| 3 | 0.4790 | 0.9041 | 0.2260 | 0.8647 | 0.1653 | New best |
+| 4 | 0.4175 | 0.9123 | 0.4305 | 0.8781 | 0.1829 | New best |
+| 5 | 0.3461 | 0.9261 | 0.5737 | 0.8869 | 0.1925 | New best |
+| 6 | 0.2924 | 0.9389 | 0.6886 | 0.8936 | 0.1869 | No improvement (1/2) |
+| 7 | 0.2501 | 0.9485 | 0.7446 | 0.8960 | 0.1965 | New best |
+| 8 | 0.2132 | 0.9565 | 0.7747 | 0.9016 | **0.2083** | **New best** |
+| 9 | 0.1888 | 0.9634 | 0.8144 | 0.9020 | 0.2029 | No improvement (1/2) |
+| 10 | 0.1728 | 0.9650 | 0.8275 | 0.9032 | 0.2000 | No improvement (2/2) |
+
+Training was stopped after **10 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 8**, which achieved a Dev MCC of **0.2083**.
+
+**Final development performance:** Accuracy = **0.902**, MCC = **0.208**.
+
+EOS pooling performed better than max pooling but did not reach the performance of CLS or mean pooling. Its best Dev MCC was **0.2083**, compared with **0.2157** for CLS and **0.2354** for mean pooling.
+
+#### 4.5.8.4) Comparison of pooling strategies
+
+The four pooling strategies were evaluated under the same general training setup, including dropout, gradient clipping, BCEWithLogitsLoss, class weighting, multi-label stratified train/dev splitting, learning-rate scheduling, early stopping, and class-specific MCC-optimized thresholds.
+
+| Pooling Strategy | Best Epoch | Best Dev Accuracy | Best Dev MCC |
+|:-----------------|------------:|------------------:|-------------:|
+| **Mean** | **9** | **0.9093** | **0.2354** |
+| CLS | 8 | 0.9049 | 0.2157 |
+| EOS | 8 | 0.9016 | 0.2083 |
+| Max | 8 | 0.9003 | 0.1824 |
+
+The results show that **Mean pooling performed best**, achieving a Dev MCC of **0.2354**. CLS pooling achieved the second-best result with **0.2157**, followed by EOS pooling with **0.2083**. Max pooling produced the lowest Dev MCC at **0.1824**.
+
+Overall, the experiments indicate that **Mean pooling provides the most effective sentence-pair representation for the current BART configuration and dataset**. It achieved the highest development accuracy and MCC among the four pooling strategies tested.
+
+Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results

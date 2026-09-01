@@ -1,6 +1,6 @@
 import argparse
 import random
-
+import os
 import numpy as np
 import pandas as pd
 import torch
@@ -18,10 +18,17 @@ TQDM_DISABLE = False
 
 
 class BartWithClassifier(nn.Module):
-    def __init__(self, num_labels=26, dropout=0.2):
+    def __init__(self, num_labels=26, dropout=0.2, pooling="mean"):
         super(BartWithClassifier, self).__init__()
 
         self.bart = BartModel.from_pretrained("facebook/bart-large", local_files_only=True)
+
+        # Pooling strategy:
+        # "cls"  -> first/token-0 representation
+        # "mean" -> masked mean over all real tokens
+        # "max"  -> masked max over all real tokens
+        # "eos"  -> last EOS-token representation
+        self.pooling = pooling
 
         # Dropout applied to the BART representation
         # before it is passed to the classifier.
@@ -30,18 +37,106 @@ class BartWithClassifier(nn.Module):
         self.classifier = nn.Linear(self.bart.config.hidden_size, num_labels)
 
     def forward(self, input_ids, attention_mask=None):
+
+        # Get the contextualized representation of every token.
         # Use the BartModel to obtain the last hidden state
         outputs = self.bart(input_ids=input_ids, attention_mask=attention_mask)
         last_hidden_state = outputs.last_hidden_state
 
-        # Take the representation of the first token
-        cls_output = last_hidden_state[:, 0, :]
+        # ------------------------------------------------------------
+        # Pool the token representations
+        # ------------------------------------------------------------
+
+        # --------------------------------------------------
+        # CLS / token-0 pooling
+        # --------------------------------------------------
+
+        if self.pooling == "cls":
+
+            # Original baseline approach:
+            # Take the representation of the first token
+            pooled_output = last_hidden_state[:, 0, :]
+
+        # --------------------------------------------------
+        # Mean pooling
+        # --------------------------------------------------
+
+        elif self.pooling == "mean":
+
+            # attention_mask:
+            #   1 = real token
+            #   0 = padding token
+            mask = attention_mask.unsqueeze(-1).float()
+
+            # Remove padding-token representations by multiplying
+            # them by zero.
+            masked_hidden_state = last_hidden_state * mask
+
+            # Sum the hidden states of all real tokens.
+            sum_hidden_states = masked_hidden_state.sum(dim=1)
+
+            # Count how many real tokens each example contains.
+            token_count = mask.sum(dim=1).clamp(min=1e-9)
+
+            # Mean pooling: sum(hidden states) / number of real tokens
+            pooled_output = sum_hidden_states / token_count
+
+        # --------------------------------------------------
+        # Max pooling
+        # --------------------------------------------------
+
+        elif self.pooling == "max":
+
+            # Mask padding tokens with a very large negative number
+            # so that they cannot become the maximum.
+            mask = attention_mask.unsqueeze(-1).bool()
+
+            masked_hidden_state = last_hidden_state.masked_fill(
+                ~mask,
+                torch.finfo(last_hidden_state.dtype).min
+            )
+
+            # Take the maximum value for every hidden dimension.
+            pooled_output = masked_hidden_state.max(dim=1).values
+
+        # --------------------------------------------------
+        # EOS pooling
+        # --------------------------------------------------
+
+        elif self.pooling == "eos":
+
+            # ------------------------------------------------------------
+            # EOS-token pooling
+            # Pool the EOS-token representation.
+            # ------------------------------------------------------------
+            # BART does not use a BERT-style [CLS] token.
+            # Instead, use the last EOS-token representation as the
+            # representation of the complete sentence pair.
+            # ------------------------------------------------------------
+            eos_mask = input_ids.eq(self.bart.config.eos_token_id).to(last_hidden_state.device)
+
+            # Select hidden states at EOS positions, then take the LAST one
+            # per sequence (in case of multiple EOS tokens, e.g. sentence pairs).
+            pooled_output = last_hidden_state[eos_mask, :].view(
+                last_hidden_state.size(0), -1, last_hidden_state.size(-1)
+            )[:, -1, :]
+
+        else:
+
+            raise ValueError(
+                f"Unknown pooling method: {self.pooling}. "
+                f"Choose from 'cls', 'mean', 'max' or 'eos'."
+            )
+
+        # ------------------------------------------------------------
+        # Classification head
+        # ------------------------------------------------------------
 
         # Apply classification-head dropout
-        cls_output = self.dropout(cls_output)
+        pooled_output = self.dropout(pooled_output)
 
         # Add an additional fully connected layer to obtain the logits
-        logits = self.classifier(cls_output)
+        logits = self.classifier(pooled_output)
 
         return logits
 
@@ -381,7 +476,8 @@ def train_model(model, train_data, dev_data, device, pos_weight):
     epochs_without_improvement = 0
 
     # Path where the best model will be saved.
-    best_model_path = "best_paraphrase_detection_bart_model.pt"
+    slurm_job_id = os.environ.get("SLURM_JOB_ID", "local")
+    best_model_path = f"best_paraphrase_detection_bart_model_job{slurm_job_id}.pt"
 
     # Put the model into training mode.
     # This enables training-specific layers such as Dropout.
@@ -710,13 +806,21 @@ def get_args():
         help="Dropout probability for the classification head"
     )
 
+    parser.add_argument(
+        "--pooling",
+        type=str,
+        default="mean",
+        choices=["cls", "mean", "max", "eos"],
+        help="Pooling strategy for the classification head"
+    )
+
     args = parser.parse_args()
     return args
 
 
 def finetune_paraphrase_detection(args):
 
-    model = BartWithClassifier(dropout=args.dropout)
+    model = BartWithClassifier(dropout=args.dropout, pooling=args.pooling)
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
     model.to(device)
 
