@@ -283,6 +283,28 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
 | 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
+ChatGPT said:
+Below is a README-ready section for the class-specific MCC-optimized threshold experiment, following the style of your examples. I have kept the interpretation faithful to the results you provided and avoided claiming an improvement over the original code because the original experiment's numerical results were not provided.
+
+### 4.5.7) Class-specific MCC-optimized prediction thresholds
+
+**Motivation:** In the baseline, a fixed threshold of 0.5 is used for all 26 paraphrase types when converting the model's predicted probabilities into binary labels. However, the paraphrase types are imbalanced and different classes may produce probability distributions with different characteristics. A threshold of 0.5 may therefore be too high for some rare classes or too low for others. To address this, one prediction threshold is optimized independently for each of the 26 classes. The threshold search is based on the Matthews Correlation Coefficient (MCC), which is the main evaluation metric and is more suitable than accuracy for the imbalanced multi-label classification problem.
+
+After each training epoch, the model predicts probabilities for the complete training set. For each paraphrase type, all candidate thresholds between the unique predicted probabilities are evaluated, and the threshold producing the highest training-set MCC is selected. These class-specific thresholds are then used to evaluate the development set. After training, the best model according to development MCC is restored. Finally, the thresholds are recalculated using the combined train + development data and used to generate the test predictions.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5785 | 0.9065 | 0.0241 | 0.7671 | 0.0804 | New best |
+| 2 | 0.5226 | 0.9051 | 0.0934 | 0.8433 | 0.1428 | New best |
+| 3 | 0.4710 | 0.9094 | 0.2488 | 0.8892 | 0.1730 | New best |
+| 4 | 0.4007 | 0.9188 | 0.4442 | 0.8845 | 0.1796 | New best |
+| 5 | 0.3288 | 0.9328 | 0.6187 | 0.8949 | 0.2003 | New best |
+| 6 | 0.2753 | 0.9415 | 0.6961 | 0.8977 | 0.2068 | New best |
+| 7 | 0.2320 | 0.9510 | 0.7510 | 0.9026 | 0.2068 | New best |
+| 8 | 0.1967 | 0.9573 | 0.7967 | 0.9049 | **0.2157** | **New best** |
+| 9 | 0.1762 | 0.9641 | 0.8216 | 0.9036 | 0.2081 | No improvement (1/2) |
+| 10 | 0.1634 | 0.9662 | 0.8300 | 0.9069 | 0.2130 | No improvement (2/2) |
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results

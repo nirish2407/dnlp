@@ -87,6 +87,97 @@ def calculate_pos_weights(dataset):
 
     return pos_weights
 
+def find_optimal_thresholds(model, train_data, device, num_labels=26):
+    """
+    Find one prediction threshold for each class using the train set.
+
+    The threshold for each class is chosen to maximize MCC on the train set.
+
+    Returns:
+        optimal_thresholds: numpy array of shape [26]
+    """
+
+    model.eval()
+
+    all_probs = []
+    all_labels = []
+
+    # ------------------------------------------------------------
+    # Collect model probabilities and true labels from train set
+    # ------------------------------------------------------------
+
+    with torch.no_grad():
+
+        for batch in train_data:
+
+            input_ids, attention_mask, labels = batch
+
+            input_ids = input_ids.to(device)
+            attention_mask = attention_mask.to(device)
+
+            # Model outputs raw logits.
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
+
+            # Convert logits to probabilities.
+            probs = torch.sigmoid(outputs)
+
+            all_probs.append(probs.cpu())
+            all_labels.append(labels.cpu())
+
+    # Combine all train batches.
+    all_probs = torch.cat(all_probs, dim=0).numpy()
+    all_labels = torch.cat(all_labels, dim=0).numpy()
+
+    # ------------------------------------------------------------
+    # Search for the best threshold independently for each class
+    # ------------------------------------------------------------
+
+    optimal_thresholds = []
+
+    # Find the best threshold independently for each of the 26 classes.
+    for class_idx in range(num_labels):
+
+        best_threshold = 0.5
+        best_mcc = -1.0
+
+        y_true = all_labels[:, class_idx]
+        y_prob = all_probs[:, class_idx]
+
+        # Candidate thresholds are the unique predicted probabilities.
+        unique_probs = np.unique(y_prob)
+
+        # Evaluate every threshold at which the binary predictions
+        # can potentially change.
+        candidate_thresholds = np.concatenate([
+            [0.0],
+            (unique_probs[:-1] + unique_probs[1:]) / 2,
+            [1.0]
+        ])
+
+        # Try thresholds from Candidate thresholds
+        for threshold in candidate_thresholds:
+
+            predictions = (y_prob > threshold).astype(int)
+
+            mcc = matthews_corrcoef(y_true, predictions)
+
+            if mcc > best_mcc:
+
+                best_mcc = mcc
+                best_threshold = threshold
+
+        optimal_thresholds.append(best_threshold)
+
+    optimal_thresholds = np.array(
+        optimal_thresholds,
+        dtype=np.float32
+    )
+
+    return optimal_thresholds
+
 def create_binary_labels(dataset):
 
     # These lables will be dropped
@@ -360,9 +451,17 @@ def train_model(model, train_data, dev_data, device, pos_weight):
         # This provides an indication of how well the model has learned the training examples.
         train_acc, train_mcc = evaluate_model(model, train_data, device)
 
+        # Calculate the thresholds
+        optimal_thresholds = find_optimal_thresholds(
+            model,
+            train_data,
+            device,
+            num_labels=26
+        )
+
         # Evaluate model performance on the validation (development) dataset.
         # The dev accuracy is useful for monitoring generalization and detecting overfitting during training.
-        dev_acc, dev_mcc = evaluate_model(model, dev_data, device)
+        dev_acc, dev_mcc = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds)
 
         # Display training statistics after each epoch.
         print(
@@ -434,7 +533,7 @@ def train_model(model, train_data, dev_data, device, pos_weight):
     # or used to generate predictions on the test dataset.
     return model
 
-def test_model(model, test_data, test_ids, device):
+def test_model(model, test_data, test_ids, device, thresholds):
     """
     Test the model. Predict the paraphrase types for the given sentences and return the results in form of
     a Pandas dataframe with the columns 'id' and 'Predicted_Paraphrase_Types'.
@@ -478,15 +577,26 @@ def test_model(model, test_data, test_ids, device):
             )
 
             # Convert predicted probabilities into binary predictions.
-            # A threshold of 0.5 is used:
-            #   probability > 0.5  -> predicted as present (1)
-            #   probability <= 0.5 -> predicted as absent (0)
+            # Apply the class-specific optimized thresholds:
+            # probability > threshold[class] -> 1
+            # probability <= threshold[class] -> 0
             #
             # The resulting tensor is converted to integers,
             # moved back to the CPU, transformed into a NumPy array,
             # and finally converted into a Python list.
+
+            # Convert logits to probabilities.
             probs = torch.sigmoid(outputs)
-            preds = (probs > 0.5).int()
+
+            # Convert the 26 thresholds into a tensor.
+            threshold_tensor = torch.tensor(
+                thresholds,
+                dtype=probs.dtype,
+                device=probs.device
+            )
+
+            # Apply a different threshold to each class.
+            preds = (probs > threshold_tensor).int()
 
             # Append the predictions from the current batch to the
             # overall prediction list while preserving the original order.
@@ -505,8 +615,7 @@ def test_model(model, test_data, test_ids, device):
     # Return the DataFrame so it can be saved as a CSV file
     return df
 
-
-def evaluate_model(model, test_data, device):
+def evaluate_model(model, test_data, device, thresholds=None):
     """
     This function measures the accuracy of our model's prediction on a given train/validation set
     We measure how many of the 26 paraphrase types the model has predicted correctly for each data point..
@@ -523,7 +632,32 @@ def evaluate_model(model, test_data, device):
 
             outputs = model(input_ids=input_ids, attention_mask=attention_mask)
             probs = torch.sigmoid(outputs)
-            predicted_labels = (probs > 0.5).int()
+
+            # --------------------------------------------------
+            # Prediction threshold
+            # --------------------------------------------------
+
+            if thresholds is None:
+
+                # Original baseline behaviour:
+                # every class uses threshold 0.5
+                predicted_labels = (
+                    probs > 0.5
+                ).int()
+
+            else:
+
+                # Convert thresholds to a PyTorch tensor.
+                threshold_tensor = torch.tensor(
+                    thresholds,
+                    dtype=probs.dtype,
+                    device=probs.device
+                )
+
+                # Each class gets its own threshold.
+                predicted_labels = (
+                    probs > threshold_tensor
+                ).int()
 
             all_pred.append(predicted_labels)
             all_labels.append(labels)
@@ -680,16 +814,50 @@ def finetune_paraphrase_detection(args):
 
     print("Training finished.")
 
-    accuracy, matthews_corr = evaluate_model(model, dev_data, device)
+    # ------------------------------------------------------------
+    # Find class-specific optimal thresholds using Train set
+    # ------------------------------------------------------------
+
+    optimal_thresholds = find_optimal_thresholds(
+        model,
+        train_data,
+        device,
+        num_labels=26
+    )
+
+    # ------------------------------------------------------------
+    # Evaluate DEV using optimized thresholds obtained from Train set
+    # ------------------------------------------------------------
+
+    accuracy, matthews_corr = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds)
     print(f"The accuracy of the model is: {accuracy:.3f}")
     print(f"Matthews Correlation Coefficient of the model is: {matthews_corr:.3f}")
 
     # ------------------------------------------------------------
-    # Test
+    # Find class-specific optimal thresholds using Train + Dev set
+    # ------------------------------------------------------------
+
+    # Combine all labeled data
+    combined_dataset = pd.concat(
+        [train_dataset, dev_dataset],
+        ignore_index=True
+    )
+
+    combined_train_dev_data = transform_data(combined_dataset)
+
+    optimal_thresholds = find_optimal_thresholds(
+        model,
+        combined_train_dev_data,
+        device,
+        num_labels=26
+    )
+
+    # ------------------------------------------------------------
+    # Test - Using optimized thresholds obtained from Train + Dev set
     # ------------------------------------------------------------
 
     test_ids = test_dataset["id"]
-    test_results = test_model(model, test_data, test_ids, device)
+    test_results = test_model(model, test_data, test_ids, device, thresholds=optimal_thresholds)
     test_results.to_csv("predictions/bart/etpc-paraphrase-detection-test-output.csv", index=False)
 
 if __name__ == "__main__":
