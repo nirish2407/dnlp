@@ -368,6 +368,10 @@ The seed experiments also showed that BERT fine tuning on SST can vary between r
 
 Overall, the experiments showed that the original simple architecture was already strong for this task. Increasing model complexity did not improve the result. Careful tuning of the training configuration, especially the learning rate, was more useful than changing the BERT representation or classification architecture.
 
+# 2) Semantic Textual Similarity (STS)
+
+# 3) Quora Paraphrase Detection (QQP)
+
 # 4) Bart Paraphrase Type Detection
 
 ## 4.1) Task Description
@@ -737,6 +741,8 @@ Because MCC is the primary evaluation metric for this task, **Mean pooling would
 ## 4.7) Visualizations
 
 ## 4.8) References
+
+# 5) BART Paraphrase Type Generation
 
 # Acknowledgement
 
