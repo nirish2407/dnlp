@@ -1,0 +1,901 @@
+{
+  "official_test_labels_used": false,
+  "runs": {
+    "mt-dense": [
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "dense",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-dense-s11711.pt",
+        "metrics": {
+          "mean": 0.7588908919220424,
+          "qqp_accuracy": 0.8879318000177604,
+          "sst_accuracy": 0.5065856129685917,
+          "sts_pearson": 0.882155262779775
+        },
+        "parameters": 110668808,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-e1": [
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "expert1",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-e1-s11711.pt",
+        "metrics": {
+          "mean": 0.7631907358339833,
+          "qqp_accuracy": 0.8891158274871978,
+          "sst_accuracy": 0.5141843971631206,
+          "sts_pearson": 0.8862719828516318
+        },
+        "parameters": 109783496,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-mmoe": [
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "mmoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s11711.pt",
+        "metrics": {
+          "mean": 0.7633839722760302,
+          "qqp_accuracy": 0.8884942130657432,
+          "sst_accuracy": 0.516210739614995,
+          "sts_pearson": 0.8854469641473526
+        },
+        "parameters": 110680340,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "mmoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s1234.pt",
+        "metrics": {
+          "mean": 0.7645334408161156,
+          "qqp_accuracy": 0.8867477725483232,
+          "sst_accuracy": 0.522289766970618,
+          "sts_pearson": 0.8845627829294058
+        },
+        "parameters": 110680340,
+        "schedule": "sqrt",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "mmoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s42.pt",
+        "metrics": {
+          "mean": 0.7571970421404202,
+          "qqp_accuracy": 0.8740786786253442,
+          "sst_accuracy": 0.5217831813576495,
+          "sts_pearson": 0.8757292664382668
+        },
+        "parameters": 110680340,
+        "schedule": "sqrt",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-omoe": [
+      {
+        "adapter": {
+          "dense_hidden": 768,
+          "expert_hidden": 192,
+          "num_experts": 4
+        },
+        "architecture": "omoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-omoe-s11711.pt",
+        "metrics": {
+          "mean": 0.7620096907837178,
+          "qqp_accuracy": 0.8869845780422105,
+          "sst_accuracy": 0.5172239108409321,
+          "sts_pearson": 0.8818205834680113
+        },
+        "parameters": 110674188,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-prop": [
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-prop-s11711.pt",
+        "metrics": {
+          "mean": 0.7598986443013637,
+          "qqp_accuracy": 0.8913950803658645,
+          "sst_accuracy": 0.5227963525835866,
+          "sts_pearson": 0.8655044999546397
+        },
+        "parameters": 109487623,
+        "schedule": "proportional",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-prop-s1234.pt",
+        "metrics": {
+          "mean": 0.7611242779017616,
+          "qqp_accuracy": 0.8908622680046177,
+          "sst_accuracy": 0.5217831813576495,
+          "sts_pearson": 0.8707273843430177
+        },
+        "parameters": 109487623,
+        "schedule": "proportional",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-prop-s42.pt",
+        "metrics": {
+          "mean": 0.7616430180053423,
+          "qqp_accuracy": 0.8905662611372583,
+          "sst_accuracy": 0.5293819655521783,
+          "sts_pearson": 0.8649808273265899
+        },
+        "parameters": 109487623,
+        "schedule": "proportional",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-s11711.pt",
+        "metrics": {
+          "mean": 0.7620432036876513,
+          "qqp_accuracy": 0.8876061924636651,
+          "sst_accuracy": 0.5141843971631206,
+          "sts_pearson": 0.8843390214361682
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-s1234.pt",
+        "metrics": {
+          "mean": 0.7578419206303754,
+          "qqp_accuracy": 0.885030932717639,
+          "sst_accuracy": 0.506079027355623,
+          "sts_pearson": 0.8824158018178642
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-s42.pt",
+        "metrics": {
+          "mean": 0.7624948648591244,
+          "qqp_accuracy": 0.8871621821626262,
+          "sst_accuracy": 0.5192502532928065,
+          "sts_pearson": 0.8810721591219407
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-aux001": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-aux001-s11711.pt",
+        "metrics": {
+          "mean": 0.7647923322346192,
+          "qqp_accuracy": 0.887665393837137,
+          "sst_accuracy": 0.5217831813576495,
+          "sts_pearson": 0.8849284215090709
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.001,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.0
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-aux001-s1234.pt",
+        "metrics": {
+          "mean": 0.7601452547257113,
+          "qqp_accuracy": 0.8870437794156825,
+          "sst_accuracy": 0.5081053698074974,
+          "sts_pearson": 0.8852866149539538
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.001,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.0
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-aux001-s42.pt",
+        "metrics": {
+          "mean": 0.7598668135877706,
+          "qqp_accuracy": 0.8875469910901933,
+          "sst_accuracy": 0.5096251266464032,
+          "sts_pearson": 0.8824283230267154
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.001,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.0
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-every3": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-every3-s11711.pt",
+        "metrics": {
+          "mean": 0.7635559461805119,
+          "qqp_accuracy": 0.8873397862830418,
+          "sst_accuracy": 0.5202634245187436,
+          "sts_pearson": 0.8830646277397504
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.2.moe",
+            "bert.bert_layers.5.moe",
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-noaux": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-noaux-s11711.pt",
+        "metrics": {
+          "mean": 0.7635752227202413,
+          "qqp_accuracy": 0.8871621821626262,
+          "sst_accuracy": 0.5207700101317123,
+          "sts_pearson": 0.8827934758663852
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.0,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-noaux-s1234.pt",
+        "metrics": {
+          "mean": 0.7592320069737303,
+          "qqp_accuracy": 0.8871621821626262,
+          "sst_accuracy": 0.5045592705167173,
+          "sts_pearson": 0.8859745682418471
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.0,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-noaux-s42.pt",
+        "metrics": {
+          "mean": 0.7597227723485084,
+          "qqp_accuracy": 0.8860669567533966,
+          "sst_accuracy": 0.5101317122593718,
+          "sts_pearson": 0.8829696480327569
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.0,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-rand": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-rand-s11711.pt",
+        "metrics": {
+          "mean": 0.7579148420967822,
+          "qqp_accuracy": 0.8871917828493621,
+          "sst_accuracy": 0.5116514690982776,
+          "sts_pearson": 0.874901274342707
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "random",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-split": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-split-s11711.pt",
+        "metrics": {
+          "mean": 0.7507307187975298,
+          "qqp_accuracy": 0.8827220791522363,
+          "sst_accuracy": 0.5030395136778115,
+          "sts_pearson": 0.8664305635625417
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 384,
+          "init": "split",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 2,
+          "zloss_weight": 0.001
+        },
+        "parameters": 109533703,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-smoe-top1": [
+      {
+        "architecture": "smoe",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-top1-s11711.pt",
+        "metrics": {
+          "mean": 0.7601613850529928,
+          "qqp_accuracy": 0.8869845780422105,
+          "sst_accuracy": 0.5096251266464032,
+          "sts_pearson": 0.8838744504703644
+        },
+        "moe": {
+          "activation": "gelu",
+          "aux_weight": 0.01,
+          "expert_width": 3072,
+          "init": "upcycle",
+          "layers": [
+            "bert.bert_layers.8.moe",
+            "bert.bert_layers.9.moe",
+            "bert.bert_layers.10.moe",
+            "bert.bert_layers.11.moe"
+          ],
+          "num_experts": 8,
+          "top_k": 1,
+          "zloss_weight": 0.001
+        },
+        "parameters": 241740295,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-sqrt": [
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-sqrt-s11711.pt",
+        "metrics": {
+          "mean": 0.7618034851722294,
+          "qqp_accuracy": 0.888997424740254,
+          "sst_accuracy": 0.5121580547112462,
+          "sts_pearson": 0.8842549760651877
+        },
+        "parameters": 109487623,
+        "schedule": "sqrt",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-sqrt-s1234.pt",
+        "metrics": {
+          "mean": 0.7622089411956247,
+          "qqp_accuracy": 0.890299854956635,
+          "sst_accuracy": 0.5131712259371833,
+          "sts_pearson": 0.8831557426930553
+        },
+        "parameters": 109487623,
+        "schedule": "sqrt",
+        "seed": 1234,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      },
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-sqrt-s42.pt",
+        "metrics": {
+          "mean": 0.761946524097045,
+          "qqp_accuracy": 0.8883166089453275,
+          "sst_accuracy": 0.5167173252279635,
+          "sts_pearson": 0.880805638117844
+        },
+        "parameters": 109487623,
+        "schedule": "sqrt",
+        "seed": 42,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "mt-unif": [
+      {
+        "architecture": "shared",
+        "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-unif-s11711.pt",
+        "metrics": {
+          "mean": 0.7633746956395665,
+          "qqp_accuracy": 0.8810052393215523,
+          "sst_accuracy": 0.5187436676798379,
+          "sts_pearson": 0.8903751799173092
+        },
+        "parameters": 109487623,
+        "schedule": "uniform",
+        "seed": 11711,
+        "task": "multitask",
+        "tasks": [
+          "sst",
+          "qqp",
+          "sts"
+        ]
+      }
+    ],
+    "qqp-cross-ri0-swp": [
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-qqp-cross-ri0-swp.pt",
+        "metrics": {
+          "qqp_accuracy": 0.891631885859752
+        },
+        "parameters": 109483009,
+        "schedule": null,
+        "seed": null,
+        "task": "qqp",
+        "tasks": [
+          "qqp"
+        ]
+      }
+    ],
+    "st-qqp": [
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-qqp-cross-ri0-bonus2-st-qqp-s11711.pt",
+        "metrics": {
+          "qqp_accuracy": 0.891631885859752
+        },
+        "parameters": 109483009,
+        "schedule": null,
+        "seed": 11711,
+        "task": "qqp",
+        "tasks": [
+          "qqp"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-qqp-cross-ri0-bonus2-st-qqp-s1234.pt",
+        "metrics": {
+          "qqp_accuracy": 0.8929047153893971
+        },
+        "parameters": 109483009,
+        "schedule": null,
+        "seed": 1234,
+        "task": "qqp",
+        "tasks": [
+          "qqp"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-qqp-cross-ri0-bonus2-st-qqp-s42.pt",
+        "metrics": {
+          "qqp_accuracy": 0.8921054968475268
+        },
+        "parameters": 109483009,
+        "schedule": null,
+        "seed": 42,
+        "task": "qqp",
+        "tasks": [
+          "qqp"
+        ]
+      }
+    ],
+    "st-sst": [
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sst-cross-ri0-bonus2-st-sst-s11711.pt",
+        "metrics": {
+          "sst_accuracy": 0.5268490374873354
+        },
+        "parameters": 109486854,
+        "schedule": null,
+        "seed": 11711,
+        "task": "sst",
+        "tasks": [
+          "sst"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sst-cross-ri0-bonus2-st-sst-s1234.pt",
+        "metrics": {
+          "sst_accuracy": 0.5334346504559271
+        },
+        "parameters": 109486854,
+        "schedule": null,
+        "seed": 1234,
+        "task": "sst",
+        "tasks": [
+          "sst"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sst-cross-ri0-bonus2-st-sst-s42.pt",
+        "metrics": {
+          "sst_accuracy": 0.5364741641337386
+        },
+        "parameters": 109486854,
+        "schedule": null,
+        "seed": 42,
+        "task": "sst",
+        "tasks": [
+          "sst"
+        ]
+      }
+    ],
+    "st-sts": [
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sts-cross-ri0-bonus2-st-sts-s11711.pt",
+        "metrics": {
+          "sts_pearson": 0.8652198883716188
+        },
+        "parameters": 109483778,
+        "schedule": null,
+        "seed": 11711,
+        "task": "sts",
+        "tasks": [
+          "sts"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sts-cross-ri0-bonus2-st-sts-s1234.pt",
+        "metrics": {
+          "sts_pearson": 0.8636158952333354
+        },
+        "parameters": 109483778,
+        "schedule": null,
+        "seed": 1234,
+        "task": "sts",
+        "tasks": [
+          "sts"
+        ]
+      },
+      {
+        "architecture": "single-task",
+        "checkpoint": "models/finetune-4-2e-05-sts-cross-ri0-bonus2-st-sts-s42.pt",
+        "metrics": {
+          "sts_pearson": 0.8767450167831996
+        },
+        "parameters": 109483778,
+        "schedule": null,
+        "seed": 42,
+        "task": "sts",
+        "tasks": [
+          "sts"
+        ]
+      }
+    ]
+  },
+  "split": "dev"
+}

@@ -10,20 +10,20 @@
 #SBATCH --output=./slurm_files/slurm-%x-%j.out
 #SBATCH --error=./slurm_files/slurm-%x-%j.err
 #
-# QQP Part 2, Phase 0 — see QQP_ARCHITECTURE.md §3
+# QQP Part 2 architecture controls; see README.md.
 #
-#   sbatch run_phase0.sh e1a    cross-encoder, Part 1 hyperparameters  (isolates architecture)
-#   sbatch run_phase0.sh e1b    + training recipe                      (isolates recipe)
-#   sbatch run_phase0.sh e2     + re-init top 2 layers                 (isolates init)
-#   sbatch run_phase0.sh e0     bi-encoder control (reproduces Part 1)
+#   sbatch scripts/qqp/train_architecture.sh e1a  # cross-encoder
+#   sbatch scripts/qqp/train_architecture.sh e1b  # + training recipe
+#   sbatch scripts/qqp/train_architecture.sh e2   # + top-layer re-init
+#   sbatch scripts/qqp/train_architecture.sh e0   # Part-1 bi-encoder control
 #
-# Run e1a and e1b separately: bundling architecture and recipe into one run is the
-# confound that cost the best prior repo in this course its ablation section.
-
-# NOTE: no `set -e` and no `source activate`. Compute nodes here have no conda on
-# PATH (CONDA_EXE unset, `activate` not found), which killed job 15615110 outright.
-# Calling the env interpreter by absolute path is deterministic and needs no shell hook.
+# Each arm changes one factor. The environment interpreter is called directly
+# because non-interactive compute nodes do not initialize Conda shell hooks.
 set -uo pipefail
+if [ ! -f multitask_classifier.py ]; then
+  echo "ERROR: submit this script from the repository root" >&2
+  exit 1
+fi
 EXP="${1:-e1b}"
 SEED="${2:-11711}"
 
@@ -68,7 +68,7 @@ esac
 # Per-experiment prediction paths. Without this every run writes to the same
 # quora-paraphrase-{dev,test}-output.csv, so concurrent jobs clobber each other
 # (and would overwrite the Part 1 predictions).
-OUTDIR="predictions/bert/phase0/${EXP}_seed${SEED}"
+OUTDIR="predictions/_experiments/phase0/${EXP}_seed${SEED}"
 mkdir -p "${OUTDIR}"
 ARGS="${ARGS} --quora_dev_out ${OUTDIR}/quora-paraphrase-dev-output.csv \
       --quora_test_out ${OUTDIR}/quora-paraphrase-test-output.csv"

@@ -74,7 +74,10 @@ def main():
     cli = ap.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    saved = torch.load(cli.ckpt, map_location=device)
+    try:
+        saved = torch.load(cli.ckpt, map_location=device, weights_only=False)
+    except TypeError:
+        saved = torch.load(cli.ckpt, map_location=device)
     cfg, targs = saved["model_config"], saved["args"]
     model = MultitaskBERT(cfg)
     model.load_state_dict(saved["model"])
@@ -164,7 +167,9 @@ def main():
         print("  n=%d  accuracy %.4f   (PAWS paper: BERT ~0.91 on QQP -> 0.32 on PAWS)"
               % (len(rows), acc))
 
-    out = cli.out or ("analysis/diag_%s.json" % os.path.basename(cli.ckpt).replace(".pt", ""))
+    out = cli.out or (
+        "analysis/diag/qqp/%s.json" % os.path.basename(cli.ckpt).replace(".pt", "")
+    )
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
         json.dump(res, f, indent=2)

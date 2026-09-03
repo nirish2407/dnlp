@@ -15,6 +15,8 @@ so unless you change it you shouldn't need to call anything from here
 explicitly aside from model_eval_multitask.
 """
 
+import os
+
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -31,9 +33,37 @@ from datasets import (
 TQDM_DISABLE = True
 
 
+def _task_enabled(task, candidate, active_tasks=None):
+    """Whether candidate belongs to this evaluation request.
+
+    Appendix D.2 multitask means SST+QQP+STS only; it must never implicitly
+    activate ETPC. active_tasks supports controlled no-STS/no-task ablations.
+    """
+    if task == candidate:
+        return True
+    if task != "multitask" or candidate == "etpc":
+        return False
+    return active_tasks is None or candidate in set(active_tasks)
+
+
+def _safe_pearson(predictions, targets):
+    predictions = np.asarray(predictions, dtype=np.float64)
+    targets = np.asarray(targets, dtype=np.float64)
+    if len(predictions) < 2 or predictions.std() == 0 or targets.std() == 0:
+        return 0.0
+    return float(np.corrcoef(predictions, targets)[0, 1])
+
+
+def _ensure_parent(path):
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+
 # Perform model evaluation
 def model_eval_multitask(
-    sst_dataloader, quora_dataloader, sts_dataloader, etpc_dataloader, model, device, task
+    sst_dataloader, quora_dataloader, sts_dataloader, etpc_dataloader,
+    model, device, task, active_tasks=None
 ):
     model.eval()  # switch to eval model, will turn off randomness like dropout
 
@@ -43,7 +73,7 @@ def model_eval_multitask(
         quora_sent_ids = []
 
         # Evaluate paraphrase detection.
-        if task == "qqp" or task == "multitask":
+        if _task_enabled(task, "qqp", active_tasks):
             for step, batch in enumerate(tqdm(quora_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_labels, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -72,7 +102,7 @@ def model_eval_multitask(
                 quora_y_true.extend(b_labels)
                 quora_sent_ids.extend(b_sent_ids)
 
-        if task == "qqp" or task == "multitask":
+        if _task_enabled(task, "qqp", active_tasks):
             quora_accuracy = np.mean(np.array(quora_y_pred) == np.array(quora_y_true))
         else:
             quora_accuracy = None
@@ -82,7 +112,7 @@ def model_eval_multitask(
         sts_sent_ids = []
 
         # Evaluate semantic textual similarity.
-        if task == "sts" or task == "multitask":
+        if _task_enabled(task, "sts", active_tasks):
             for step, batch in enumerate(tqdm(sts_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_labels, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -97,8 +127,11 @@ def model_eval_multitask(
                 b_mask1 = b_mask1.to(device)
                 b_ids2 = b_ids2.to(device)
                 b_mask2 = b_mask2.to(device)
+                b_tt1 = batch.get("token_type_ids_1")
+                if b_tt1 is not None:
+                    b_tt1 = b_tt1.to(device)
 
-                logits = model.predict_similarity(b_ids1, b_mask1, b_ids2, b_mask2)
+                logits = model.predict_similarity(b_ids1, b_mask1, b_ids2, b_mask2, b_tt1)
                 y_hat = logits.flatten().cpu().numpy()
                 b_labels = b_labels.flatten().cpu().numpy()
 
@@ -106,9 +139,8 @@ def model_eval_multitask(
                 sts_y_true.extend(b_labels)
                 sts_sent_ids.extend(b_sent_ids)
 
-        if task == "sts" or task == "multitask":
-            pearson_mat = np.corrcoef(sts_y_pred, sts_y_true)
-            sts_corr = pearson_mat[1][0]
+        if _task_enabled(task, "sts", active_tasks):
+            sts_corr = _safe_pearson(sts_y_pred, sts_y_true)
         else:
             sts_corr = None
 
@@ -117,7 +149,7 @@ def model_eval_multitask(
         sst_sent_ids = []
 
         # Evaluate sentiment classification.
-        if task == "sst" or task == "multitask":
+        if _task_enabled(task, "sst", active_tasks):
             for step, batch in enumerate(tqdm(sst_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 b_ids, b_mask, b_labels, b_sent_ids = (
                     batch["token_ids"],
@@ -137,7 +169,7 @@ def model_eval_multitask(
                 sst_y_true.extend(b_labels)
                 sst_sent_ids.extend(b_sent_ids)
 
-        if task == "sst" or task == "multitask":
+        if _task_enabled(task, "sst", active_tasks):
             sst_accuracy = np.mean(np.array(sst_y_pred) == np.array(sst_y_true))
         else:
             sst_accuracy = None
@@ -147,7 +179,7 @@ def model_eval_multitask(
         etpc_sent_ids = []
 
         # Evaluate paraphrase type detection.
-        if task == "etpc" or task == "multitask":
+        if _task_enabled(task, "etpc", active_tasks):
             for step, batch in enumerate(tqdm(etpc_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_labels, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -171,7 +203,7 @@ def model_eval_multitask(
                 etpc_y_true.extend(b_labels)
                 etpc_sent_ids.extend(b_sent_ids)
 
-        if task == "etpc" or task == "multitask":
+        if _task_enabled(task, "etpc", active_tasks):
             correct_pred = np.all(np.array(etpc_y_pred) == np.array(etpc_y_true), axis=1).astype(
                 int
             )
@@ -180,13 +212,13 @@ def model_eval_multitask(
         else:
             etpc_accuracy = None
 
-        if task == "qqp" or task == "multitask":
+        if _task_enabled(task, "qqp", active_tasks):
             print(f"Paraphrase detection accuracy: {quora_accuracy:.3f}")
-        if task == "sst" or task == "multitask":
+        if _task_enabled(task, "sst", active_tasks):
             print(f"Sentiment classification accuracy: {sst_accuracy:.3f}")
-        if task == "sts" or task == "multitask":
+        if _task_enabled(task, "sts", active_tasks):
             print(f"Semantic Textual Similarity correlation: {sts_corr:.3f}")
-        if task == "etpc" or task == "multitask":
+        if _task_enabled(task, "etpc", active_tasks):
             print(f"Paraphrase Type detection accuracy: {etpc_accuracy:.3f}")
 
     model.train()  # switch back to train model
@@ -209,7 +241,8 @@ def model_eval_multitask(
 
 # Perform model evaluation in terms by averaging accuracies across tasks.
 def model_eval_test_multitask(
-    sst_dataloader, quora_dataloader, sts_dataloader, etpc_dataloader, model, device, task
+    sst_dataloader, quora_dataloader, sts_dataloader, etpc_dataloader,
+    model, device, task, active_tasks=None
 ):
     model.eval()  # switch to eval model, will turn off randomness like dropout
 
@@ -217,7 +250,7 @@ def model_eval_test_multitask(
         quora_y_pred = []
         quora_sent_ids = []
         # Evaluate paraphrase detection.
-        if task == "qqp" or task == "multitask":
+        if _task_enabled(task, "qqp", active_tasks):
             for step, batch in enumerate(tqdm(quora_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -247,7 +280,7 @@ def model_eval_test_multitask(
         sts_sent_ids = []
 
         # Evaluate semantic textual similarity.
-        if task == "sts" or task == "multitask":
+        if _task_enabled(task, "sts", active_tasks):
             for step, batch in enumerate(tqdm(sts_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -261,8 +294,11 @@ def model_eval_test_multitask(
                 b_mask1 = b_mask1.to(device)
                 b_ids2 = b_ids2.to(device)
                 b_mask2 = b_mask2.to(device)
+                b_tt1 = batch.get("token_type_ids_1")
+                if b_tt1 is not None:
+                    b_tt1 = b_tt1.to(device)
 
-                logits = model.predict_similarity(b_ids1, b_mask1, b_ids2, b_mask2)
+                logits = model.predict_similarity(b_ids1, b_mask1, b_ids2, b_mask2, b_tt1)
                 y_hat = logits.flatten().cpu().numpy()
 
                 sts_y_pred.extend(y_hat)
@@ -272,7 +308,7 @@ def model_eval_test_multitask(
         sst_sent_ids = []
 
         # Evaluate sentiment classification.
-        if task == "sst" or task == "multitask":
+        if _task_enabled(task, "sst", active_tasks):
             for step, batch in enumerate(tqdm(sst_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 b_ids, b_mask, b_sent_ids = (
                     batch["token_ids"],
@@ -291,7 +327,7 @@ def model_eval_test_multitask(
 
         etpc_y_pred = []
         etpc_sent_ids = []
-        if task == "etpc" or task == "multitask":
+        if _task_enabled(task, "etpc", active_tasks):
             for step, batch in enumerate(tqdm(etpc_dataloader, desc="eval", disable=TQDM_DISABLE)):
                 (b_ids1, b_mask1, b_ids2, b_mask2, b_sent_ids) = (
                     batch["token_ids_1"],
@@ -366,8 +402,20 @@ def test_model_multitask(args, model, device):
         collate_fn=quora_dev_data.collate_fn,
     )
 
-    sts_test_data = SentencePairTestDataset(sts_test_data, args)
-    sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
+    _sts_pair_enc = getattr(args, "sts_mode", "cross") == "cross"
+    sts_test_data = SentencePairTestDataset(
+        sts_test_data,
+        args,
+        pair_encoding=_sts_pair_enc,
+        max_length=_max_len,
+    )
+    sts_dev_data = SentencePairDataset(
+        sts_dev_data,
+        args,
+        isRegression=True,
+        pair_encoding=_sts_pair_enc,
+        max_length=_max_len,
+    )
 
     sts_test_dataloader = DataLoader(
         sts_test_data, shuffle=True, batch_size=args.batch_size, collate_fn=sts_test_data.collate_fn
@@ -393,6 +441,13 @@ def test_model_multitask(args, model, device):
     )
 
     task = args.task
+    if task == "multitask":
+        active_tasks = tuple(
+            item.strip() for item in getattr(args, "mt_tasks", "sst,qqp,sts").split(",")
+            if item.strip()
+        )
+    else:
+        active_tasks = (task,)
 
     (
         dev_quora_accuracy,
@@ -415,6 +470,7 @@ def test_model_multitask(args, model, device):
         model,
         device,
         task,
+        active_tasks=active_tasks,
     )
 
     (
@@ -434,9 +490,12 @@ def test_model_multitask(args, model, device):
         model,
         device,
         task,
+        active_tasks=active_tasks,
     )
 
-    if task == "sst" or task == "multitask":
+    if _task_enabled(task, "sst", active_tasks):
+        _ensure_parent(args.sst_dev_out)
+        _ensure_parent(args.sst_test_out)
         with open(args.sst_dev_out, "w+") as f:
             print(f"dev sentiment acc :: {dev_sst_accuracy :.3f}")
             f.write("id,Predicted_Sentiment\n")
@@ -448,7 +507,9 @@ def test_model_multitask(args, model, device):
             for p, s in zip(test_sst_sent_ids, test_sst_y_pred):
                 f.write(f"{p}\t{s}\n")
 
-    if task == "qqp" or task == "multitask":
+    if _task_enabled(task, "qqp", active_tasks):
+        _ensure_parent(args.quora_dev_out)
+        _ensure_parent(args.quora_test_out)
         with open(args.quora_dev_out, "w+") as f:
             print(f"dev paraphrase acc :: {dev_quora_accuracy :.3f}")
             f.write("id,Predicted_Is_Paraphrase\n")
@@ -460,19 +521,23 @@ def test_model_multitask(args, model, device):
             for p, s in zip(test_quora_sent_ids, test_quora_y_pred):
                 f.write(f"{p}\t{s}\n")
 
-    if task == "sts" or task == "multitask":
+    if _task_enabled(task, "sts", active_tasks):
+        _ensure_parent(args.sts_dev_out)
+        _ensure_parent(args.sts_test_out)
         with open(args.sts_dev_out, "w+") as f:
             print(f"dev sts corr :: {dev_sts_corr :.3f}")
             f.write("id,Predicted_Similarity\n")
             for p, s in zip(dev_sts_sent_ids, dev_sts_y_pred):
-                f.write(f"{p}\t{s}\n")
+                f.write(f"{p}\t{float(np.clip(s, 0.0, 5.0))}\n")
 
         with open(args.sts_test_out, "w+") as f:
             f.write("id,Predicted_Similarity\n")
             for p, s in zip(test_sts_sent_ids, test_sts_y_pred):
-                f.write(f"{p}\t{s}\n")
+                f.write(f"{p}\t{float(np.clip(s, 0.0, 5.0))}\n")
 
-    if task == "etpc" or task == "multitask":
+    if _task_enabled(task, "etpc", active_tasks):
+        _ensure_parent(args.etpc_dev_out)
+        _ensure_parent(args.etpc_test_out)
         with open(args.etpc_dev_out, "w+") as f:
             print(f"dev etpc acc :: {dev_etpc_accuracy :.3f}")
             f.write("id,Predicted_Paraphrase_Types\n")

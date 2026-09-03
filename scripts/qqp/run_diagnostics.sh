@@ -14,10 +14,14 @@
 # Runs every checkpoint sequentially on one GPU.
 
 set -uo pipefail
+if [ ! -f multitask_classifier.py ]; then
+  echo "ERROR: submit this script from the repository root" >&2
+  exit 1
+fi
 PY="${HOME}/.conda/envs/dnlp/bin/python"
 export PATH="$(dirname "${PY}"):${PATH}"
 PAWS="data/external/paws_wiki_validation.tsv"
-mkdir -p analysis/diag
+mkdir -p analysis/diag/qqp
 
 declare -A CK=(
   [part1]="models/finetune-10-1e-05-qqp.pt"
@@ -32,17 +36,25 @@ declare -A CK=(
   [e5b]="models/finetune-4-2e-05-qqp-cross-ri0-e5b-s11711.pt"
   [e5c]="models/finetune-4-2e-05-qqp-cross-ri0-e5c-s11711.pt"
   [e6]="models/finetune-4-2e-05-qqp-cross-ri0-e6-s11711.pt"
+  [rd05]="models/finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt"
+  [paws10]="models/finetune-4-2e-05-qqp-cross-ri0-paws10-s11711.pt"
+  [paws20]="models/finetune-4-2e-05-qqp-cross-ri0-paws20-s11711.pt"
 )
-ORDER="part1 e1a e1b e2 e3 e4 e5 e5b e5c e6 e7 e43"
+DEFAULT_ORDER="part1 e1a e1b e2 e3 e4 e5 e5b e5c e6 e7 e43 rd05 paws10 paws20"
+ORDER="${*:-${DEFAULT_ORDER}}"
 
 "${PY}" -c "import torch,sys; ok=torch.cuda.is_available(); print('CUDA:',ok,torch.cuda.get_device_name(0) if ok else ''); sys.exit(0 if ok else 1)" || exit 1
 
 for n in ${ORDER}; do
+  if [ -z "${CK[$n]+set}" ]; then
+    echo "ERROR: unknown diagnostic experiment '${n}'" >&2
+    exit 1
+  fi
   f="${CK[$n]}"
   if [ ! -f "$f" ]; then echo "=== SKIP ${n}: missing $f ==="; continue; fi
   echo ""; echo "################ ${n} ################"
   "${PY}" -u analysis/qqp_diagnostics.py --ckpt "$f" --paws "$PAWS" \
-      --batch_size 256 --out "analysis/diag/${n}.json"
+      --batch_size 256 --out "analysis/diag/qqp/${n}.json"
   echo "################ ${n} exit=$? ################"
 done
 echo ""; echo "ALL DIAGNOSTICS DONE"

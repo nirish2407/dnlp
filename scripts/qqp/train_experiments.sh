@@ -10,24 +10,27 @@
 #SBATCH --output=./slurm_files/slurm-%x-%j.out
 #SBATCH --error=./slurm_files/slurm-%x-%j.err
 #
-# QQP Part 2, Phase 1 -- relational augmentation. See QQP_ARCHITECTURE.md section 4.
+# QQP Part 2 experiments. See docs/task-qqp.md.
 #
-# The architecture is FROZEN here (cross-encoder, re-init 2). Only the training data
-# changes, so every result stays attributable.
+# The cross-encoder and optimizer recipe remain frozen. Each arm changes exactly
+# one of augmentation, R-Drop consistency, or PAWS replay.
 #
-#   sbatch run_phase1.sh e3     swap augmentation only              (symmetry)
-#   sbatch run_phase1.sh e4     + transitive closure, all 60035     <-- the contribution
-#   sbatch run_phase1.sh e5     closure REPLACE control             (rate + N held fixed)
-#   sbatch run_phase1.sh e5b    closure 25% dose                    (dose-response)
-#   sbatch run_phase1.sh e5c    closure 50% dose                    (dose-response)
-#   sbatch run_phase1.sh e6     closure, derived pairs weighted 0.5
-#   sbatch run_phase1.sh e7     closure + derived negatives         (expected to HURT)
-#   sbatch run_phase1.sh e43    closure + swap                      (best combo)
+#   sbatch scripts/qqp/train_experiments.sh e3
+#   sbatch scripts/qqp/train_experiments.sh rd05
+#   sbatch scripts/qqp/train_experiments.sh paws10
+#   sbatch scripts/qqp/train_experiments.sh paws20
 #
-# Baseline for all of these is Phase 0 e2 (cross + recipe + re-init 2).
+# Legacy closure controls remain available as e4/e5/e5b/e5c/e6/e7/e43.
+#
+# `base` is the matched no-intervention control. Phase-0 arms separately isolate
+# the architecture and optimizer recipe.
 
 set -uo pipefail
-EXP="${1:-e1b}"
+if [ ! -f multitask_classifier.py ]; then
+  echo "ERROR: submit this script from the repository root" >&2
+  exit 1
+fi
+EXP="${1:-rd05}"
 SEED="${2:-11711}"
 
 PY="${HOME}/.conda/envs/dnlp/bin/python"
@@ -65,6 +68,10 @@ BASE="--para_mode cross --epochs 4 --lr 2e-5 --batch_size 32 --hidden_dropout_pr
       --early_stop_patience 2 --early_stop_min_delta 0.0005"
 
 case "${EXP}" in
+  # No augmentation, but the SAME protocol (4 epochs + early stopping) as every
+  # Phase 1 arm. Phase 0's e1b used 3 fixed epochs, so it is not a like-for-like
+  # control for these runs.
+  base) ARGS="${BASE}" ;;
   e3)   ARGS="${BASE} --aug_swap" ;;
   e4)   ARGS="${BASE} --aug_closure" ;;
   e5)   ARGS="${BASE} --aug_closure --closure_balance replace --replace_frac 0.5" ;;
@@ -73,12 +80,18 @@ case "${EXP}" in
   e6)   ARGS="${BASE} --aug_closure --closure_weight 0.5" ;;
   e7)   ARGS="${BASE} --aug_closure --aug_derived_neg" ;;
   e43)  ARGS="${BASE} --aug_closure --aug_swap" ;;
-  *) echo "unknown experiment '${EXP}' (e3|e4|e5|e5b|e5c|e6|e7|e43)"; exit 1 ;;
+  rd05) ARGS="${BASE} --aug_swap --rdrop_alpha 0.5" ;;
+  rd10) ARGS="${BASE} --aug_swap --rdrop_alpha 1.0" ;;
+  paws10) ARGS="${BASE} --aug_swap --paws_ratio 0.10 \
+                 --paws_train data/external/paws_wiki_train.tsv" ;;
+  paws20) ARGS="${BASE} --aug_swap --paws_ratio 0.20 \
+                 --paws_train data/external/paws_wiki_train.tsv" ;;
+  *) echo "unknown experiment '${EXP}' (base|e3|e4|e5|e5b|e5c|e6|e7|e43|rd05|rd10|paws10|paws20)"; exit 1 ;;
 esac
 # Per-experiment prediction paths. Without this every run writes to the same
 # quora-paraphrase-{dev,test}-output.csv, so concurrent jobs clobber each other
 # (and would overwrite the Part 1 predictions).
-OUTDIR="predictions/bert/phase1/${EXP}_seed${SEED}"
+OUTDIR="predictions/_experiments/phase1/${EXP}_seed${SEED}"
 mkdir -p "${OUTDIR}"
 ARGS="${ARGS} --quora_dev_out ${OUTDIR}/quora-paraphrase-dev-output.csv \
       --quora_test_out ${OUTDIR}/quora-paraphrase-test-output.csv"

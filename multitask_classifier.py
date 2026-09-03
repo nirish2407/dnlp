@@ -22,6 +22,11 @@ from datasets import (
     load_multitask_data,
 )
 from evaluation import model_eval_multitask, test_model_multitask
+from moe import (
+    PostEncoderRouter,
+    convert_bert_to_moe,
+    parse_layer_spec,
+)
 from optimizer import AdamW
 from qqp_augment import augment_train
 
@@ -66,6 +71,8 @@ class MultitaskBERT(nn.Module):
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
+
+        self.task = getattr(config, "task", "qqp")
         # QQP head.
         #   'cross' : one joint pass over [CLS] q1 [SEP] q2 [SEP] -> 768-d [CLS]
         #   'bi'    : two Siamese passes, concatenated -> 1536-d (the Part 1 baseline)
@@ -73,6 +80,69 @@ class MultitaskBERT(nn.Module):
         para_in = BERT_HIDDEN_SIZE if self.para_mode == "cross" else BERT_HIDDEN_SIZE * 2
         self.paraphrase_classifier = nn.Linear(para_in, 1)
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
+
+        # Legacy QQP checkpoints do not contain the two bonus heads. Creating them
+        # only for the relevant tasks preserves strict loading of all existing e3
+        # and diagnostic checkpoints.
+        self.sentiment_classifier = None
+        self.similarity_classifier = None
+        if self.task in {"sst", "multitask"}:
+            self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
+
+        self.sts_mode = getattr(config, "sts_mode", "cross")
+        if self.task in {"sts", "multitask"}:
+            sts_in = BERT_HIDDEN_SIZE if self.sts_mode == "cross" else BERT_HIDDEN_SIZE * 2
+            self.similarity_classifier = nn.Linear(sts_in, 1)
+
+        self.sts_mean = float(getattr(config, "sts_mean", 0.0))
+        self.sts_std = max(float(getattr(config, "sts_std", 1.0)), 1e-8)
+        self.mt_arch = getattr(config, "mt_arch", "shared")
+        self.router = None
+        self.moe_layers = ()
+        if self.mt_arch != "shared":
+            if self.task != "multitask":
+                raise ValueError("Bonus routing is only defined for --task multitask")
+            if self.para_mode != "cross" or self.sts_mode != "cross":
+                raise ValueError("Bonus MoE architectures require cross-encoded QQP and STS")
+
+        if self.mt_arch == "smoe":
+            # Mixtral-style sparse MoE: the feed-forward of the selected encoder
+            # layers becomes a set of experts with token-level top-k routing.
+            self.moe_layers = tuple(
+                convert_bert_to_moe(
+                    self.bert,
+                    layer_indices=parse_layer_spec(
+                        getattr(config, "moe_layers", "top4"),
+                        len(self.bert.bert_layers),
+                    ),
+                    num_experts=int(getattr(config, "moe_num_experts", 8)),
+                    top_k=int(getattr(config, "moe_top_k", 2)),
+                    expert_intermediate=getattr(config, "moe_expert_intermediate", None),
+                    activation=getattr(config, "moe_expert_act", "gelu"),
+                    init=getattr(config, "moe_init", "upcycle"),
+                    jitter_eps=float(getattr(config, "moe_jitter", 0.0)),
+                )
+            )
+        elif self.mt_arch != "shared":
+            self.router = PostEncoderRouter(
+                architecture=self.mt_arch,
+                hidden_size=BERT_HIDDEN_SIZE,
+                expert_hidden=int(getattr(config, "mt_expert_hidden", 192)),
+                num_experts=int(getattr(config, "mt_num_experts", 4)),
+                dense_hidden=int(getattr(config, "mt_dense_hidden", 768)),
+                dropout_prob=config.hidden_dropout_prob,
+            )
+
+        for head in (
+            self.sentiment_classifier,
+            self.similarity_classifier,
+        ):
+            if head is not None:
+                nn.init.normal_(head.weight, mean=0.0, std=0.02)
+                nn.init.zeros_(head.bias)
+
+    def route_representation(self, pooled, task):
+        return pooled if self.router is None else self.router(pooled, task)
 
     def forward(self, input_ids, attention_mask, token_type_ids=None):
         """Takes a batch of sentences and produces embeddings for them."""
@@ -94,8 +164,11 @@ class MultitaskBERT(nn.Module):
         Thus, your output should contain 5 logits for each sentence.
         Dataset: SST
         """
-        ### TODO
-        raise NotImplementedError
+        if self.sentiment_classifier is None:
+            raise RuntimeError("This checkpoint was not configured with an SST head")
+        pooled = self.forward(input_ids, attention_mask)
+        pooled = self.route_representation(pooled, "sst")
+        return self.sentiment_classifier(self.dropout(pooled))
 
     def predict_paraphrase(
         self,
@@ -115,6 +188,7 @@ class MultitaskBERT(nn.Module):
             # input_ids_1 already holds the joint sequence [CLS] q1 [SEP] q2 [SEP];
             # the *_2 arguments are unused in this mode.
             pooled = self.forward(input_ids_1, attention_mask_1, token_type_ids_1)
+            pooled = self.route_representation(pooled, "qqp")
             return self.paraphrase_classifier(self.dropout(pooled))
 
         emb1 = self.dropout(self.forward(input_ids_1, attention_mask_1))
@@ -122,15 +196,38 @@ class MultitaskBERT(nn.Module):
         combined = torch.cat([emb1, emb2], dim=-1)
         return self.paraphrase_classifier(combined)
 
-    def predict_similarity(self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2):
+    def predict_similarity(
+        self,
+        input_ids_1,
+        attention_mask_1,
+        input_ids_2,
+        attention_mask_2,
+        token_type_ids_1=None,
+        output_standardized=False,
+    ):
         """
-        Given a batch of pairs of sentences, outputs a single logit corresponding to how similar they are.
-        Since the similarity label is a number in the interval [0,5], your output should be normalized to the interval [0,5];
-        it will be handled as a logit by the appropriate loss function.
+        Predict semantic similarity.
+
+        The head learns standardized train-set targets. Evaluation receives values
+        transformed back to the original STS scale; values remain unbounded here
+        because clipping would distort Pearson correlation.
         Dataset: STS
         """
-        ### TODO
-        raise NotImplementedError
+        if self.similarity_classifier is None:
+            raise RuntimeError("This checkpoint was not configured with an STS head")
+
+        if self.sts_mode == "cross":
+            pooled = self.forward(input_ids_1, attention_mask_1, token_type_ids_1)
+            pooled = self.route_representation(pooled, "sts")
+        else:
+            emb1 = self.forward(input_ids_1, attention_mask_1)
+            emb2 = self.forward(input_ids_2, attention_mask_2)
+            pooled = torch.cat([emb1, emb2], dim=-1)
+
+        standardized = self.similarity_classifier(self.dropout(pooled))
+        if output_standardized:
+            return standardized
+        return standardized * self.sts_std + self.sts_mean
 
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
@@ -170,6 +267,13 @@ def reinit_top_layers(model, n_layers):
         return 0
     std = getattr(model.bert.config, "initializer_range", 0.02)
     for layer in model.bert.bert_layers[-n_layers:]:
+        if layer.moe is not None:
+            # Re-initialising would discard the upcycled experts, which is the
+            # opposite of what --moe_init upcycle is for.
+            raise ValueError(
+                "--reinit_layers overlaps a sparse MoE layer; choose fewer "
+                "re-initialised layers or --moe_layers further down the stack"
+            )
         layer.apply(lambda m: _init_module(m, std))
     _init_module(model.bert.pooler_dense, std)
     return n_layers
@@ -236,281 +340,39 @@ def save_model(model, optimizer, args, config, filepath):
         "numpy_rng": np.random.get_state(),
         "torch_rng": torch.random.get_rng_state(),
     }
+    if getattr(args, "skip_optimizer_state", False):
+        # Nothing in this project resumes training, and the AdamW moments are
+        # twice the size of the model. Sparse MoE checkpoints are large enough
+        # that keeping them is a real storage cost.
+        save_info["optim"] = None
 
     torch.save(save_info, filepath)
     print(f"Saving the model to {filepath}.")
 
 
-# TODO Currently only trains on SST dataset!
 def train_multitask(args):
-    device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
-    # Load data
-    # Create the data and its corresponding datasets and dataloader:
-    sst_train_data, _, quora_train_data, sts_train_data, etpc_train_data = load_multitask_data(
-        args.sst_train, args.quora_train, args.sts_train, args.etpc_train, split="train"
+    """Train through the corrected Part 2 / Bonus Task 2 engine."""
+    from multitask_training import train_multitask_v2
+
+    return train_multitask_v2(
+        args=args,
+        model_cls=MultitaskBERT,
+        reinit_fn=reinit_top_layers,
+        build_optimizer_fn=build_optimizer,
+        build_scheduler_fn=build_scheduler,
+        autocast_fn=autocast_ctx,
+        subsample_loader_fn=subsample_loader,
+        save_model_fn=save_model,
     )
-    sst_dev_data, _, quora_dev_data, sts_dev_data, etpc_dev_data = load_multitask_data(
-        args.sst_dev, args.quora_dev, args.sts_dev, args.etpc_dev, split="train"
-    )
-
-    sst_train_dataloader = None
-    sst_dev_dataloader = None
-    quora_train_dataloader = None
-    quora_dev_dataloader = None
-    sts_train_dataloader = None
-    sts_dev_dataloader = None
-    etpc_train_dataloader = None
-    etpc_dev_dataloader = None
-
-    # SST dataset
-    if args.task == "sst" or args.task == "multitask":
-        sst_train_data = SentenceClassificationDataset(sst_train_data, args)
-        sst_dev_data = SentenceClassificationDataset(sst_dev_data, args)
-
-        sst_train_dataloader = DataLoader(
-            sst_train_data,
-            shuffle=True,
-            batch_size=args.batch_size,
-            collate_fn=sst_train_data.collate_fn,
-        )
-        sst_dev_dataloader = DataLoader(
-            sst_dev_data,
-            shuffle=False,
-            batch_size=args.batch_size,
-            collate_fn=sst_dev_data.collate_fn,
-        )
-
-    ### TODO
-    #   Load data for the other datasets
-    # If you are doing the paraphrase type detection with the minBERT model as well, make sure
-    # to transform the the data labels into binaries (as required in the bart_detection.py script)
-
-    # QQP dataset
-    quora_train_eval_dataloader = None
-    if args.task == "qqp" or args.task == "multitask":
-        pair_enc = args.para_mode == "cross"
-        # --- Phase 1: relational augmentation (TRAIN SPLIT ONLY) -------------
-        if args.aug_closure or args.aug_swap or args.aug_derived_neg:
-            quora_train_data = augment_train(
-                quora_train_data,
-                use_closure=args.aug_closure,
-                use_derived_neg=args.aug_derived_neg,
-                use_swap=args.aug_swap,
-                cap=args.closure_cap,
-                closure_weight=args.closure_weight,
-                closure_frac=args.closure_frac,
-                balance=args.closure_balance,
-                replace_frac=args.replace_frac,
-                seed=args.seed,
-            )
-        quora_train_data = SentencePairDataset(
-            quora_train_data, args, pair_encoding=pair_enc, max_length=args.max_length
-        )
-        quora_dev_data = SentencePairDataset(
-            quora_dev_data, args, pair_encoding=pair_enc, max_length=args.max_length
-        )
-        quora_train_dataloader = DataLoader(
-            quora_train_data, shuffle=True, batch_size=args.batch_size,
-            collate_fn=quora_train_data.collate_fn,
-        )
-        quora_dev_dataloader = DataLoader(
-            quora_dev_data, shuffle=False, batch_size=args.batch_size,
-            collate_fn=quora_dev_data.collate_fn,
-        )
-        # Scoring all 135k train pairs every epoch roughly doubles epoch time for a
-        # number nobody reads; a fixed subsample is enough to watch for overfitting.
-        quora_train_eval_dataloader = subsample_loader(
-            quora_train_data, args, args.train_eval_samples
-        )
-
-    # Init model
-    config = {
-        "hidden_dropout_prob": args.hidden_dropout_prob,
-        "hidden_size": BERT_HIDDEN_SIZE,
-        "data_dir": ".",
-        "option": args.option,
-        "local_files_only": args.local_files_only,
-        "para_mode": args.para_mode,
-    }
-
-    config = SimpleNamespace(**config)
-
-    separator = "-" * 30
-    print(separator)
-    print("    BERT Model Configuration")
-    print(separator)
-    print(pformat({k: v for k, v in vars(args).items() if "csv" not in str(v)}))
-    print(separator)
-
-    model = MultitaskBERT(config)
-    n_reinit = reinit_top_layers(model, args.reinit_layers)
-    if n_reinit:
-        print(f"Re-initialized the top {n_reinit} BERT layer(s) + pooler.")
-    model = model.to(device)
-
-    lr = args.lr
-    optimizer = build_optimizer(model, lr, args.weight_decay)
-
-    steps_per_epoch = {
-        "sst": len(sst_train_dataloader) if sst_train_dataloader else 0,
-        "qqp": len(quora_train_dataloader) if quora_train_dataloader else 0,
-        "sts": len(sts_train_dataloader) if sts_train_dataloader else 0,
-        "etpc": len(etpc_train_dataloader) if etpc_train_dataloader else 0,
-    }.get(args.task, 0)
-    total_steps = max(1, steps_per_epoch * args.epochs)
-    scheduler = (
-        build_scheduler(optimizer, total_steps, args.warmup_ratio)
-        if args.warmup_ratio > 0
-        else None
-    )
-    print(
-        f"optimizer: AdamW(lr={lr}, wd={args.weight_decay}) | "
-        f"steps={total_steps} | warmup_ratio={args.warmup_ratio} | "
-        f"clip={args.clip_grad} | bf16={args.bf16} | para_mode={args.para_mode}"
-    )
-    best_dev_acc = float("-inf")
-    epochs_no_improve = 0
-
-    # Run for the specified number of epochs
-    for epoch in range(args.epochs):
-        model.train()
-        train_loss = 0
-        num_batches = 0
-
-        if args.task == "sst" or args.task == "multitask":
-            # Train the model on the sst dataset.
-
-            for batch in tqdm(
-                sst_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
-            ):
-                b_ids, b_mask, b_labels = (
-                    batch["token_ids"],
-                    batch["attention_mask"],
-                    batch["labels"],
-                )
-
-                b_ids = b_ids.to(device)
-                b_mask = b_mask.to(device)
-                b_labels = b_labels.to(device)
-
-                optimizer.zero_grad()
-                logits = model.predict_sentiment(b_ids, b_mask)
-                loss = F.cross_entropy(logits, b_labels.view(-1))
-                loss.backward()
-                optimizer.step()
-
-                train_loss += loss.item()
-                num_batches += 1
-
-        if args.task == "sts" or args.task == "multitask":
-            # Trains the model on the sts dataset
-            ### TODO
-            raise NotImplementedError
-
-        if args.task == "qqp" or args.task == "multitask":
-            # Trains the model on the qqp dataset
-            ### TODO
-
-            for batch in tqdm(quora_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE):
-                b_ids1, b_mask1, b_ids2, b_mask2, b_labels = (
-                    batch["token_ids_1"].to(device),
-                    batch["attention_mask_1"].to(device),
-                    batch["token_ids_2"].to(device),
-                    batch["attention_mask_2"].to(device),
-                    batch["labels"].to(device),
-                )
-                b_tt1 = batch["token_type_ids_1"].to(device)
-                b_w = batch.get("weights")
-                if b_w is not None:
-                    b_w = b_w.to(device).view(-1)
-                optimizer.zero_grad()
-                with autocast_ctx(args, device):
-                    logits = model.predict_paraphrase(
-                        b_ids1, b_mask1, b_ids2, b_mask2, b_tt1
-                    )
-                    # view(-1) rather than squeeze(): a trailing batch of size 1
-                    # would otherwise collapse to a 0-d tensor.
-                    loss = F.binary_cross_entropy_with_logits(
-                        logits.view(-1), b_labels.float().view(-1), weight=b_w
-                    )
-                loss.backward()
-                if args.clip_grad > 0:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), args.clip_grad)
-                optimizer.step()
-                if scheduler is not None:
-                    scheduler.step()
-                train_loss += loss.item()
-                num_batches += 1
-
-        if args.task == "etpc" or args.task == "multitask":
-            # Trains the model on the etpc dataset
-            ### TODO
-            raise NotImplementedError
-
-        train_loss = train_loss / num_batches
-
-        quora_train_acc, _, _, sst_train_acc, _, _, sts_train_corr, _, _, etpc_train_acc, _, _ = (
-            model_eval_multitask(
-                sst_train_dataloader,
-                quora_train_eval_dataloader,
-                sts_train_dataloader,
-                etpc_train_dataloader,
-                model=model,
-                device=device,
-                task=args.task,
-            )
-        )
-
-        quora_dev_acc, _, _, sst_dev_acc, _, _, sts_dev_corr, _, _, etpc_dev_acc, _, _ = (
-            model_eval_multitask(
-                sst_dev_dataloader,
-                quora_dev_dataloader,
-                sts_dev_dataloader,
-                etpc_dev_dataloader,
-                model=model,
-                device=device,
-                task=args.task,
-            )
-        )
-
-        train_acc, dev_acc = {
-            "sst": (sst_train_acc, sst_dev_acc),
-            "sts": (sts_train_corr, sts_dev_corr),
-            "qqp": (quora_train_acc, quora_dev_acc),
-            "etpc": (etpc_train_acc, etpc_dev_acc),
-            "multitask": (0, 0),  # TODO
-        }[args.task]
-
-        print(
-            f"Epoch {epoch+1:02} ({args.task}): train loss :: {train_loss:.3f}, train :: {train_acc:.3f}, dev :: {dev_acc:.3f}"
-        )
-
-        # Best-checkpoint saving: the file on disk is always the best epoch, so
-        # early stopping never costs accuracy -- only the epochs after the plateau.
-        if dev_acc > best_dev_acc + args.early_stop_min_delta:
-            best_dev_acc = dev_acc
-            epochs_no_improve = 0
-            save_model(model, optimizer, args, config, args.filepath)
-        else:
-            epochs_no_improve += 1
-            if args.early_stop_patience > 0:
-                print(
-                    f"  no improvement over {best_dev_acc:.4f} "
-                    f"({epochs_no_improve}/{args.early_stop_patience})"
-                )
-                if epochs_no_improve >= args.early_stop_patience:
-                    print(
-                        f"Early stopping at epoch {epoch+1}: dev has not improved by "
-                        f">{args.early_stop_min_delta} for {epochs_no_improve} epoch(s). "
-                        f"Best dev :: {best_dev_acc:.4f}"
-                    )
-                    break
 
 
 def test_model(args):
     with torch.no_grad():
         device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
-        saved = torch.load(args.filepath)
+        try:
+            saved = torch.load(args.filepath, weights_only=False)
+        except TypeError:
+            saved = torch.load(args.filepath)
         config = saved["model_config"]
 
         model = MultitaskBERT(config)
@@ -545,7 +407,20 @@ def get_args():
     )
     parser.add_argument("--use_gpu", action="store_true")
 
-    args, _ = parser.parse_known_args()
+    # Read only the values needed to choose context-sensitive defaults. Using
+    # the main parser here made --help exit before later flags were registered.
+    pre_parser = argparse.ArgumentParser(add_help=False)
+    pre_parser.add_argument(
+        "--task",
+        choices=("sst", "sts", "qqp", "etpc", "multitask"),
+        default="sst",
+    )
+    pre_parser.add_argument(
+        "--option",
+        choices=("pretrain", "finetune"),
+        default="pretrain",
+    )
+    args, _ = pre_parser.parse_known_args()
 
     # Dataset paths
     parser.add_argument("--sst_train", type=str, default="data/sst-sentiment-train.csv")
@@ -673,6 +548,149 @@ def get_args():
         help="max wordpieces for the joint pair encoding (p99 of QQP pairs is 56 words)",
     )
     parser.add_argument(
+        "--sts_mode",
+        type=str,
+        choices=("cross", "bi"),
+        default="cross",
+        help="STS pair encoder; cross is required by the Bonus Task 2 plan.",
+    )
+    parser.add_argument(
+        "--rdrop_alpha",
+        type=float,
+        default=0.0,
+        help="QQP R-Drop consistency weight; 0 disables the second forward pass.",
+    )
+    parser.add_argument(
+        "--paws_train",
+        type=str,
+        default="data/external/paws_wiki_train.tsv",
+        help="labeled PAWS-Wiki train TSV; validation/test paths are rejected.",
+    )
+    parser.add_argument(
+        "--paws_ratio",
+        type=float,
+        default=0.0,
+        help="fraction of QQP updates replayed from PAWS-Wiki train.",
+    )
+
+    # --- Bonus Task 2: task scheduling and post-encoder MoE controls -------
+    parser.add_argument(
+        "--mt_tasks",
+        type=str,
+        default="sst,qqp,sts",
+        help="comma-separated active tasks for --task multitask; supports the no-STS ablation.",
+    )
+    parser.add_argument(
+        "--mt_schedule",
+        type=str,
+        choices=(
+            "sequential",
+            "shuffled",
+            "proportional",
+            "sqrt",
+            "uniform",
+            "roundrobin",
+            "temperature",
+        ),
+        default="proportional",
+        help="multitask batch schedule; sqrt uses p(task) proportional to n_task^alpha.",
+    )
+    parser.add_argument(
+        "--mt_sampling_alpha",
+        type=float,
+        default=0.5,
+        help="task-size exponent used by the sqrt/temperature sampler.",
+    )
+    parser.add_argument(
+        "--mt_updates_per_epoch",
+        type=int,
+        default=0,
+        help="fixed virtual-epoch update budget; 0 uses the sum of natural batch counts.",
+    )
+    parser.add_argument(
+        "--mt_arch",
+        type=str,
+        choices=("shared", "expert1", "dense", "omoe", "mmoe", "smoe"),
+        default="shared",
+        help="Bonus Task 2 sharing architecture. 'shared' is the plain multitask "
+        "baseline; 'expert1'/'dense'/'omoe'/'mmoe' are dense example-level "
+        "adapters above the pooled vector (Ma et al., 2018); 'smoe' is the "
+        "Mixtral-style sparse token-routed mixture inside the encoder.",
+    )
+    parser.add_argument("--mt_num_experts", type=int, default=4)
+    parser.add_argument("--mt_expert_hidden", type=int, default=192)
+    parser.add_argument(
+        "--mt_dense_hidden",
+        type=int,
+        default=768,
+        help="768 exactly matches the matrix-weight count of four 192-wide experts.",
+    )
+
+    # --- Bonus Task 2: Mixtral-style sparse Mixture-of-Experts -------------
+    parser.add_argument(
+        "--moe_layers",
+        type=str,
+        default="top4",
+        help="encoder layers whose feed-forward becomes a sparse MoE: 'all', "
+        "'topN', 'everyN', or an explicit comma-separated index list.",
+    )
+    parser.add_argument("--moe_num_experts", type=int, default=8)
+    parser.add_argument(
+        "--moe_top_k",
+        type=int,
+        default=2,
+        help="experts activated per token; 1 reproduces Switch Transformer routing.",
+    )
+    parser.add_argument(
+        "--moe_expert_intermediate",
+        type=int,
+        default=None,
+        help="expert width; fixed by the pretrained feed-forward for "
+        "upcycle/split initialisation and only free for --moe_init random.",
+    )
+    parser.add_argument(
+        "--moe_expert_act",
+        type=str,
+        choices=("gelu", "swiglu"),
+        default="gelu",
+        help="'gelu' matches BERT's feed-forward so pretrained weights transfer; "
+        "'swiglu' is Mixtral's gated block and requires --moe_init random.",
+    )
+    parser.add_argument(
+        "--moe_init",
+        type=str,
+        choices=("upcycle", "split", "random"),
+        default="upcycle",
+        help="'upcycle' copies the pretrained feed-forward into every expert "
+        "(Komatsuzaki et al., 2023); 'split' partitions its neurons across "
+        "experts and keeps the dense parameter count (Zhang et al., 2022); "
+        "'random' trains the experts from scratch.",
+    )
+    parser.add_argument(
+        "--moe_aux_weight",
+        type=float,
+        default=0.01,
+        help="weight of the Switch Transformer load-balancing loss; 0 disables it.",
+    )
+    parser.add_argument(
+        "--moe_zloss_weight",
+        type=float,
+        default=0.0,
+        help="weight of the ST-MoE router z-loss.",
+    )
+    parser.add_argument(
+        "--moe_jitter",
+        type=float,
+        default=0.0,
+        help="multiplicative input jitter applied to the router during training.",
+    )
+    parser.add_argument(
+        "--sts_corr_weight",
+        type=float,
+        default=0.0,
+        help="optional weight for differentiable 1-Pearson added to standardized STS MSE.",
+    )
+    parser.add_argument(
         "--warmup_ratio", type=float, default=0.06, help="0 disables the LR schedule"
     )
     parser.add_argument("--weight_decay", type=float, default=0.01)
@@ -729,6 +747,12 @@ def get_args():
         help="improvement below this counts as no improvement",
     )
     parser.add_argument(
+        "--skip_optimizer_state",
+        action="store_true",
+        help="omit the AdamW moments from the checkpoint (a third of the size); "
+        "training is never resumed from a checkpoint in this project.",
+    )
+    parser.add_argument(
         "--train_eval_samples",
         type=int,
         default=5000,
@@ -736,6 +760,24 @@ def get_args():
     )
 
     args = parser.parse_args()
+    if args.rdrop_alpha < 0:
+        parser.error("--rdrop_alpha must be non-negative")
+    if not 0.0 <= args.paws_ratio <= 1.0:
+        parser.error("--paws_ratio must be between 0 and 1")
+    if args.mt_updates_per_epoch < 0:
+        parser.error("--mt_updates_per_epoch must be non-negative")
+    if args.mt_num_experts < 1:
+        parser.error("--mt_num_experts must be positive")
+    if args.moe_num_experts < 2:
+        parser.error("--moe_num_experts must be at least 2")
+    if not 1 <= args.moe_top_k <= args.moe_num_experts:
+        parser.error("--moe_top_k must lie in [1, --moe_num_experts]")
+    if args.moe_aux_weight < 0 or args.moe_zloss_weight < 0:
+        parser.error("MoE auxiliary loss weights must be non-negative")
+    if not 0.0 <= args.moe_jitter < 1.0:
+        parser.error("--moe_jitter must lie in [0, 1)")
+    if args.sts_corr_weight < 0:
+        parser.error("--sts_corr_weight must be non-negative")
     return args
 
 
@@ -743,11 +785,20 @@ if __name__ == "__main__":
     args = get_args()
     # The tag must make the path unique: aug FLAGS alone are not enough, since
     # e4/e5/e5b/e5c/e6 all pass --aug_closure and differ only in its parameters.
-    _tag = args.exp_tag or (
-        f"{'-clo' if args.aug_closure else ''}{'-swp' if args.aug_swap else ''}"
-        f"{'-dneg' if args.aug_derived_neg else ''}"
-        f"-f{args.closure_frac}-w{args.closure_weight}-b{args.closure_balance}"
-    )
+    if args.exp_tag:
+        _tag = args.exp_tag
+    elif args.task == "multitask":
+        _tag = (
+            f"{args.mt_arch}-{args.mt_schedule}-a{args.mt_sampling_alpha}"
+            f"-tasks{args.mt_tasks.replace(',', '_')}"
+        )
+    else:
+        _tag = (
+            f"{'-clo' if args.aug_closure else ''}{'-swp' if args.aug_swap else ''}"
+            f"{'-dneg' if args.aug_derived_neg else ''}"
+            f"-rd{args.rdrop_alpha}-paws{args.paws_ratio}"
+            f"-f{args.closure_frac}-w{args.closure_weight}-b{args.closure_balance}"
+        )
     args.filepath = (
         f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}"
         f"-{args.para_mode}-ri{args.reinit_layers}-{_tag}-s{args.seed}.pt"

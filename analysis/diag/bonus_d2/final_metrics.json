@@ -1,0 +1,25 @@
+{
+  "checkpoint": "models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s11711.pt",
+  "metrics": {
+    "dev": {
+      "mean": 0.7633839722760302,
+      "qqp_accuracy": 0.8884942130657432,
+      "sst_accuracy": 0.516210739614995,
+      "sts_pearson": 0.8854469641473526
+    },
+    "train": {
+      "mean": 0.9876693347646031,
+      "qqp_accuracy": 0.9738999807598384,
+      "sst_accuracy": 0.9941757406938465,
+      "sts_pearson": 0.994932282840124
+    }
+  },
+  "official_test_labels_used": false,
+  "prediction_postprocessing": {
+    "reported_metrics_before_postprocessing": true,
+    "sts_clip": [
+      0.0,
+      5.0
+    ]
+  }
+}

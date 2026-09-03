@@ -97,6 +97,10 @@ class BertLayer(nn.Module):
         self.out_dense = nn.Linear(config.intermediate_size, config.hidden_size)
         self.out_layer_norm = nn.LayerNorm(config.hidden_size, eps=config.layer_norm_eps)
         self.out_dropout = nn.Dropout(config.hidden_dropout_prob)
+        # Optional sparse Mixture-of-Experts feed-forward (Bonus Task D.2). It
+        # stays None for every ordinary minBERT run; moe.convert_bert_to_moe
+        # installs a block here and removes the dense projections above.
+        self.moe = None
 
     def add_norm(self, input, output, dense_layer, dropout, ln_layer):
         """
@@ -115,13 +119,15 @@ class BertLayer(nn.Module):
 
         return ln_layer(input + dropout(dense_layer(output)))
 
-    def forward(self, hidden_states, attention_mask):
+    def forward(self, hidden_states, attention_mask, token_mask=None):
         """
         A single pass of the bert layer.
 
         hidden_states: either from the embedding layer (first bert layer) or from the previous bert layer
         as shown in the left of Figure 1 of https://arxiv.org/pdf/1706.03762.pdf.
         attention_mask: the mask for the attention layer
+        token_mask: the unexpanded 0/1 padding mask, used only by a sparse MoE
+            feed-forward so that padded positions are never routed.
 
         each block consists of
         1. a multi-head attention layer (BertSelfAttention)
@@ -137,12 +143,20 @@ class BertLayer(nn.Module):
         hidden_states = self.add_norm(hidden_states, attn_output,
                                       self.attention_dense, self.attention_dropout,
                                       self.attention_layer_norm)
-        # 3. Feed-forward
-        ff_output = self.interm_af(self.interm_dense(hidden_states))
-        # 4. Add & Norm after feed-forward
-        hidden_states = self.add_norm(hidden_states, ff_output,
-                                      self.out_dense, self.out_dropout,
-                                      self.out_layer_norm)
+        if self.moe is None:
+            # 3. Feed-forward
+            ff_output = self.interm_af(self.interm_dense(hidden_states))
+            # 4. Add & Norm after feed-forward
+            hidden_states = self.add_norm(hidden_states, ff_output,
+                                          self.out_dense, self.out_dropout,
+                                          self.out_layer_norm)
+        else:
+            # 3./4. The sparse mixture already returns hidden-size vectors, so the
+            # add-norm uses the identity instead of a further dense projection.
+            moe_output = self.moe(hidden_states, token_mask)
+            hidden_states = self.out_layer_norm(
+                hidden_states + self.out_dropout(moe_output)
+            )
         return hidden_states
 
 
@@ -231,7 +245,9 @@ class BertModel(BertPreTrainedModel):
         # pass the hidden states through the encoder layers
         for i, layer_module in enumerate(self.bert_layers):
             # feed the encoding from the last bert_layer to the next
-            hidden_states = layer_module(hidden_states, extended_attention_mask)
+            hidden_states = layer_module(
+                hidden_states, extended_attention_mask, token_mask=attention_mask
+            )
 
         return hidden_states
 
