@@ -101,8 +101,6 @@ class AdamW(Optimizer):
                 #    (incorporating the learning rate again).
                 if weight_decay > 0.0:
                     p.data.add_(p.data, alpha=-alpha * weight_decay)
-
-                ### TODO
                 # raise NotImplementedError
 
         return loss

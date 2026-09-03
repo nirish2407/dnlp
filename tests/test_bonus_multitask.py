@@ -171,6 +171,31 @@ class MultitaskModelTests(unittest.TestCase):
 
     @mock.patch(
         "multitask_classifier.BertModel.from_pretrained",
+        side_effect=lambda *args, **kwargs: _FakeBert(),
+    )
+    def test_cosine_sts_head_is_parameter_free_and_in_range(self, _):
+        """The single-task STS head must stay on the [0, 5] label scale."""
+        config = self._config(architecture="shared", task="sts", sts_mode="cosine")
+        model = MultitaskBERT(config)
+        self.assertIsNone(
+            model.similarity_classifier,
+            "the cosine head must not allocate a learned projection",
+        )
+        ids_a = torch.ones(3, 5, dtype=torch.long)
+        ids_b = torch.full((3, 5), 2, dtype=torch.long)
+        mask = torch.ones_like(ids_a)
+        scores = model.predict_similarity(ids_a, mask, ids_b, mask)
+        self.assertEqual(scores.shape, (3,))
+        self.assertTrue(torch.all(scores >= 0.0) and torch.all(scores <= 5.0))
+        # Cosine similarity is symmetric, so the head cannot depend on order.
+        flipped = model.predict_similarity(ids_b, mask, ids_a, mask)
+        self.assertTrue(torch.allclose(scores, flipped, atol=1e-6))
+        # An identical pair must sit at the top of the scale.
+        same = model.predict_similarity(ids_a, mask, ids_a, mask)
+        self.assertTrue(torch.allclose(same, torch.full((3,), 5.0), atol=1e-4))
+
+    @mock.patch(
+        "multitask_classifier.BertModel.from_pretrained",
         side_effect=lambda *args, **kwargs: _small_bert(),
     )
     def test_sparse_moe_model_routes_and_reloads_strictly(self, _):

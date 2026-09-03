@@ -30,10 +30,11 @@ from moe import (
 from optimizer import AdamW
 from qqp_augment import augment_train
 
+# Allow disabling tqdm progress bars via environment variable (useful on cluster)
 TQDM_DISABLE = False
 
 
-# fix the random seed
+# Fix the random seed for reproducibility
 def seed_everything(seed=11711):
     random.seed(seed)
     np.random.seed(seed)
@@ -61,11 +62,12 @@ class MultitaskBERT(nn.Module):
     def __init__(self, config):
         super(MultitaskBERT, self).__init__()
 
-        # You will want to add layers here to perform the downstream tasks.
-        # Pretrain mode does not require updating bert parameters.
+        # Load pre-trained BERT model
         self.bert = BertModel.from_pretrained(
             "bert-base-uncased", local_files_only=config.local_files_only
         )
+
+        # Freeze BERT parameters for pretraining, unfreeze for finetuning
         for param in self.bert.parameters():
             if config.option == "pretrain":
                 param.requires_grad = False
@@ -89,8 +91,12 @@ class MultitaskBERT(nn.Module):
         if self.task in {"sst", "multitask"}:
             self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
 
+        # STS head.
+        #   'cosine' : parameter-free cosine of two pooled vectors (single-task STS)
+        #   'cross'  : learned head over the joint pair encoding (required by Bonus D.2)
+        #   'bi'     : learned head over the two concatenated pooled vectors
         self.sts_mode = getattr(config, "sts_mode", "cross")
-        if self.task in {"sts", "multitask"}:
+        if self.task in {"sts", "multitask"} and self.sts_mode != "cosine":
             sts_in = BERT_HIDDEN_SIZE if self.sts_mode == "cross" else BERT_HIDDEN_SIZE * 2
             self.similarity_classifier = nn.Linear(sts_in, 1)
 
@@ -146,14 +152,9 @@ class MultitaskBERT(nn.Module):
 
     def forward(self, input_ids, attention_mask, token_type_ids=None):
         """Takes a batch of sentences and produces embeddings for them."""
-
-        # The final BERT embedding is the hidden state of [CLS] token (the first token).
-        # See BertModel.forward() for more details.
-        # Here, you can start by just returning the embeddings straight from BERT.
-        # When thinking of improvements, you can later try modifying this
-        # (e.g., by adding other layers).
-        ### TODO
-
+        # The final BERT embedding is the hidden state of the [CLS] token.
+        # token_type_ids carries the segment IDs of a joint pair encoding and is
+        # None for single-sentence input, which reproduces the Part 1 behaviour.
         return self.bert(input_ids, attention_mask, token_type_ids)["pooler_output"]
 
     def predict_sentiment(self, input_ids, attention_mask):
@@ -213,6 +214,14 @@ class MultitaskBERT(nn.Module):
         because clipping would distort Pearson correlation.
         Dataset: STS
         """
+        if self.sts_mode == "cosine":
+            # Parameter-free head: cosine of the two pooled sentence vectors,
+            # rescaled from [-1, 1] to the [0, 5] STS label range. This is the
+            # single-task STS model and carries no standardization.
+            pool1 = self.forward(input_ids_1, attention_mask_1)
+            pool2 = self.forward(input_ids_2, attention_mask_2)
+            return (F.cosine_similarity(pool1, pool2, dim=-1) + 1.0) * 2.5
+
         if self.similarity_classifier is None:
             raise RuntimeError("This checkpoint was not configured with an STS head")
 
@@ -435,16 +444,13 @@ def get_args():
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
     parser.add_argument("--sts_test", type=str, default="data/sts-similarity-test-student.csv")
 
-    # TODO
-    # You should split the train data into a train and dev set first and change the
-    # default path of the --etpc_dev argument to your dev set.
     parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-train.csv")
     parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-dev.csv")
     parser.add_argument(
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
 
-    # Output paths
+    # Output paths for predictions
     parser.add_argument(
         "--sst_dev_out",
         type=str,
@@ -550,9 +556,12 @@ def get_args():
     parser.add_argument(
         "--sts_mode",
         type=str,
-        choices=("cross", "bi"),
-        default="cross",
-        help="STS pair encoder; cross is required by the Bonus Task 2 plan.",
+        choices=("auto", "cosine", "cross", "bi"),
+        default="auto",
+        help="STS head. 'cosine': parameter-free cosine similarity, the single-task "
+        "STS model. 'cross': learned head over the joint pair encoding, required by "
+        "Bonus Task D.2. 'bi': learned head over two concatenated pooled vectors. "
+        "'auto' (default) resolves to cosine for --task sts and cross otherwise.",
     )
     parser.add_argument(
         "--rdrop_alpha",
@@ -760,6 +769,12 @@ def get_args():
     )
 
     args = parser.parse_args()
+    if args.sts_mode == "auto":
+        # Single-task STS uses the parameter-free cosine head; every multitask
+        # configuration needs the learned head over the joint pair encoding.
+        args.sts_mode = "cosine" if args.task == "sts" else "cross"
+    if args.task == "multitask" and args.sts_mode != "cross":
+        parser.error("--task multitask requires --sts_mode cross")
     if args.rdrop_alpha < 0:
         parser.error("--rdrop_alpha must be non-negative")
     if not 0.0 <= args.paws_ratio <= 1.0:
@@ -804,5 +819,9 @@ if __name__ == "__main__":
         f"-{args.para_mode}-ri{args.reinit_layers}-{_tag}-s{args.seed}.pt"
     )  # save path
     seed_everything(args.seed)  # fix the seed for reproducibility
+    # Create the output directories the launchers write into.
+    os.makedirs("models", exist_ok=True)
+    os.makedirs("predictions/bert", exist_ok=True)
+    os.makedirs("predictions/bert/multitask", exist_ok=True)
     train_multitask(args)
     test_model(args)

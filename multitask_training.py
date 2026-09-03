@@ -382,6 +382,10 @@ def train_multitask_v2(
     sts_labels = np.asarray([row[2] for row in sts_train_raw], dtype=np.float32)
     sts_mean = float(sts_labels.mean()) if len(sts_labels) else 0.0
     sts_std = float(sts_labels.std()) if len(sts_labels) else 1.0
+    if args.sts_mode == "cosine":
+        # The cosine head already emits the [0, 5] label range, so it trains
+        # against raw targets rather than standardized ones.
+        sts_mean, sts_std = 0.0, 1.0
     config = SimpleNamespace(
         hidden_dropout_prob=args.hidden_dropout_prob,
         hidden_size=768,

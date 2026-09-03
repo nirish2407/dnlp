@@ -58,6 +58,20 @@ points. Resolve conflicts semantically: preserve existing task behaviour, keep
 the Bonus D.2 code paths restricted to SST/QQP/STS, and rerun the full test
 suite afterwards.
 
+### STS head selection
+
+`--sts_mode` chooses the STS head and defaults to `auto`:
+
+| Value | Head | Used by |
+|---|---|---|
+| `cosine` | parameter-free cosine of two pooled vectors, rescaled to [0, 5] | `--task sts` |
+| `cross` | learned head over `[CLS] a [SEP] b [SEP]` | `--task multitask` (required) |
+| `bi` | learned head over two concatenated pooled vectors | ablations |
+
+`auto` resolves to `cosine` for `--task sts` and `cross` otherwise, so the
+single-task STS model and the Bonus D.2 multitask model each keep the head they
+were trained with.
+
 ## Conventions for a new task contribution
 
 1. Put long-running launchers under `scripts/<task>/` and keep them

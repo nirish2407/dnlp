@@ -491,19 +491,24 @@ here — and it costs the router its ability to differentiate.
 
 | Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD | Load entropy (max 2.079) |
 |---|---:|---:|---:|---:|---:|
-| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 | 2.079 |
-| 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 | 2.066 |
-| 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 | 1.494 |
+| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 | 2.077 |
+| 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 | not measured |
+| 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 | 1.484 |
+
+Load entropy is the mean over all three tasks and all four MoE layers, taken
+from `analysis/diag/bonus_d2/routing_smoe.json` and `routing_smoe_noaux.json`.
+A routing report was not captured for the 0.001 checkpoint, so no entropy is
+quoted for it.
 
 At the default weight the load is uniform to three decimals in every layer and
 masking an expert out *improves* the development mean in five of eight cases:
 the experts are interchangeable, so the model is dense BERT with extra
 parameters and extra gradient noise. Remove the term and the router genuinely
-specialises — entropy 1.49, several experts receiving no tokens at all — and
+specialises — entropy 1.484, several experts receiving no tokens at all — and
 every expert masking then costs accuracy (0.0006 to 0.0075).
 
 What the specialised router separates is interpretable. Jensen-Shannon
-divergence between task routing distributions in the top two layers:
+divergence between task routing distributions in the top two MoE layers:
 
 | Task pair | Layer 10 | Layer 11 |
 |---|---:|---:|

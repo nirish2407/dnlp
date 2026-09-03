@@ -19,7 +19,17 @@ import requests
 import torch
 import torch.nn as nn
 from filelock import FileLock
-from huggingface_hub.hf_api import HfFolder
+try:
+    from huggingface_hub.hf_api import HfFolder
+except ImportError:
+    try:
+        from huggingface_hub import HfFolder
+    except ImportError:
+        # HfFolder removed in newer huggingface_hub versions — stub it out
+        class HfFolder:
+            @staticmethod
+            def get_token():
+                return None
 from torch import Tensor
 from tqdm.auto import tqdm
 
