@@ -38,17 +38,17 @@ The repository contains our implementations, training and evaluation procedures,
     - Nirish Samant
     - Praveen Babu Geddada
 
-## Setup instructions
+# Group Member Contributions
 
-* Follow `setup.sh` to properly setup a conda environment and install dependencies.
-* There is a detailed description of the code structure in [STRUCTURE.md](./STRUCTURE.md), including a description of which parts you will need to implement.
-* You are only allowed to use libraries that are installed by `setup.sh` (Use `setup_gwdg.sh` if you are using the GWDG clusters).
-* Libraries that give you other pre-trained models or embeddings are not allowed (e.g., `transformers`).
-* Use this template to create your README file of your repository: <https://github.com/gipplab/dnlp_readme_template>
+| **Group Member Name**                          |  **Contribution**                                                                   |
+|:-----------------------------------------------|:------------------------------------------------------------------------------------|
+| **Mohammad Hasnain Imtiyazali Sayyed**         | 1) Sentiment Analysis (SST)                                                         |
+| **Ajay Singh Dhillon**                         | 2) Semantic Textual Similarity (STS)                                                |
+| **Mahmoud Abdellahi**                          | 3) Quora Paraphrase Detection (QQP), Multitask Classification                       |
+| **Nirish Samant**                              | 4) ETPC BART Paraphrase Type Detection, minBERT Paraphrase Type Detection           |
+| **Praveen Babu Geddada**                       | 5) ETPC BART Paraphrase Type Generation                                             |
 
-## Project Description
-
-Please refer to the project description for a through explanation of the project and its parts.
+<br>
 
 # 1) SST Sentiment Classification
 
