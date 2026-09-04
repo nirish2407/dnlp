@@ -25,7 +25,7 @@ import subprocess
 import sys
 import time
 
-from pooling_geometry_analysis import CHECKPOINT_REGISTRY, CHECKPOINT_TAGS
+from pooling_geometry_analysis import CANONICAL_TAGS, CHECKPOINT_REGISTRY, CHECKPOINT_TAGS
 
 # Output filename template each script writes per checkpoint tag, used by
 # --skip_existing to figure out what a resumed run still needs to do.
@@ -111,7 +111,7 @@ def run_step_for_tags(description, script, extra_args, tags, args):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
     )
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
