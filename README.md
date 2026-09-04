@@ -33,22 +33,86 @@ The repository contains our implementations, training and evaluation procedures,
     
 -   **Group members:**
     - Ajay Singh Dhillon
-    - Mahmoud Abdellahi
+    - Mahmoud Abdellahi (m-mahmoud-mohamed)
     - Mohammad Hasnain Imtiyazali Sayyed
     - Nirish Samant
     - Praveen Babu Geddada
 
-## Setup instructions
+# Group Member Contributions
 
-* Follow `setup.sh` to properly setup a conda environment and install dependencies.
-* There is a detailed description of the code structure in [STRUCTURE.md](./STRUCTURE.md), including a description of which parts you will need to implement.
-* You are only allowed to use libraries that are installed by `setup.sh` (Use `setup_gwdg.sh` if you are using the GWDG clusters).
-* Libraries that give you other pre-trained models or embeddings are not allowed (e.g., `transformers`).
-* Use this template to create your README file of your repository: <https://github.com/gipplab/dnlp_readme_template>
+| **Group Member Name**                          |  **Contribution**                                                                   |
+|:-----------------------------------------------|:------------------------------------------------------------------------------------|
+| **Mohammad Hasnain Imtiyazali Sayyed**         | 1) Sentiment Analysis (SST)                                                         |
+| **Ajay Singh Dhillon**                         | 2) Semantic Textual Similarity (STS)                                                |
+| **Mahmoud Abdellahi** ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 6) BONUS Multitask Classification (SST + QQP + STS) |
+| **Nirish Samant**                              | 4) ETPC BART Paraphrase Type Detection, minBERT Paraphrase Type Detection           |
+| **Praveen Babu Geddada**                       | 5) ETPC BART Paraphrase Type Generation                                             |
 
-## Project Description
+<br>
 
-Please refer to the project description for a through explanation of the project and its parts.
+
+# Setup instructions
+
+Everything runs from the repository root.
+
+```bash
+bash setup_gwdg.sh          # or: bash setup.sh outside the GWDG cluster
+module load miniforge3
+conda activate dnlp
+```
+
+Only the QQP robustness experiments need external data, downloaded by a
+commit-pinned script that verifies SHA-256 checksums:
+
+```bash
+bash scripts/qqp/download_paws_wiki.sh
+```
+
+### Verify the installation
+
+```bash
+cd sanity_test
+python optimizer_test.py          # AdamW against the reference update
+python sanity_check.py            # minBERT forward pass against reference output
+cd ..
+python -m unittest discover -s tests -t . -v
+sbatch scripts/shared/gpu_sanity.sh          # optional cluster GPU check
+```
+
+### Build the submission
+
+```bash
+python prepare_submit.py --check_only
+python prepare_submit.py --output GroupID_DNLPSS26_TutorName_Part02.zip
+```
+
+`prepare_submit.py` checks exact filenames, headers, row counts, unique IDs and
+full ID coverage against the official test files, packages only the five
+required test outputs, and refuses to build an incomplete ZIP.
+
+### Repository layout
+
+```text
+.
+├── analysis/                   evaluation and diagnostic programs
+│   └── diag/{qqp,bonus_d2}/    tracked machine-readable metric reports
+├── data/                       course datasets (external data is ignored)
+├── docs/                       extended per-task method and result reports
+├── predictions/
+│   ├── {bert,bart}/            canonical model outputs
+│   └── _experiments/           per-experiment grids (ignored by Git)
+├── sanity_test/                course-provided minBERT and AdamW checks
+├── scripts/{qqp,bonus_d2,shared}/   SLURM launchers
+├── tests/                      focused regression tests
+├── bert.py                     minBERT encoder
+├── moe.py                      sparse Mixture-of-Experts layers
+├── multitask_classifier.py     task heads, routing architectures, CLI
+├── multitask_training.py       QQP and multitask training engine
+└── prepare_submit.py           submission validator and packager
+```
+
+Conventions for adding a task contribution, and the merge procedure, are in
+[`docs/repository-guide.md`](docs/repository-guide.md).
 
 # 1) SST Sentiment Classification
 
@@ -367,6 +431,384 @@ The most successful direction was hyperparameter tuning. Increasing the learning
 The seed experiments also showed that BERT fine tuning on SST can vary between runs. Seed 42 reached only 0.517 while seeds 11711 and 2026 produced results around 0.530. This means that small differences between configurations should be interpreted carefully.
 
 Overall, the experiments showed that the original simple architecture was already strong for this task. Increasing model complexity did not improve the result. Careful tuning of the training configuration, especially the learning rate, was more useful than changing the BERT representation or classification architecture.
+
+# 2) Semantic Textual Similarity (STS)
+
+# 3) Quora Paraphrase Detection (QQP)
+
+## 3.1) Task Description
+
+**Paraphrase detection** asks whether two questions ask the same thing. The
+Quora Question Pairs dataset gives a pair of questions and a binary label, and
+the model must output one logit that is passed through a sigmoid.
+
+The project data contains 135,134 training pairs, 33,783 development pairs and
+33,783 test pairs. Performance is evaluated using accuracy on the development
+set at a decision threshold of 0.5.
+
+Two properties of the task drive the whole Part 2 design:
+
+- **The label is symmetric.** `(q1, q2)` and `(q2, q1)` carry the same label,
+  but nothing in the architecture enforces that, so the extent to which the
+  model breaks the symmetry is measurable and fixable.
+- **Lexical overlap is a shortcut.** Most positive pairs share most of their
+  words. A model can score well by measuring word overlap, and that shortcut
+  only becomes visible on data built to defeat it.
+
+Beyond development accuracy, three further measurements are therefore reported
+for every checkpoint: accuracy inside lexical-overlap bands, the **swap flip
+rate** (the fraction of pairs whose prediction changes when the two questions
+are exchanged), and zero-shot accuracy on **PAWS-Wiki**, an adversarial
+paraphrase set with high overlap and reversed labels.
+
+## 3.2) Training and Execution
+
+The Part 1 QQP baseline can be executed with:
+
+```bash
+python multitask_classifier.py \
+  --option finetune \
+  --task qqp \
+  --para_mode bi \
+  --epochs 10 \
+  --lr 1e-5 \
+  --use_gpu \
+  --local_files_only
+```
+
+The Part 2 experiments are driven by two launchers, each taking an experiment
+name and a seed and printing the exact hyperparameters it uses:
+
+```bash
+bash scripts/qqp/download_paws_wiki.sh          # external data, once
+
+sbatch scripts/qqp/train_architecture.sh e1b    # cross-encoder control
+sbatch scripts/qqp/train_experiments.sh e3     11711   # swap augmentation
+sbatch scripts/qqp/train_experiments.sh rd05   11711   # swap + R-Drop
+sbatch scripts/qqp/train_experiments.sh paws10 11711   # swap + 10% PAWS replay
+sbatch scripts/qqp/train_experiments.sh paws20 11711   # swap + 20% PAWS replay
+
+sbatch scripts/qqp/run_diagnostics.sh rd05 paws10 paws20
+sbatch scripts/qqp/run_final_inference.sh plain         # submitted predictions
+```
+
+The default random seed is 11711. Every number below is reproduced from the
+tracked JSON reports in `analysis/diag/qqp/`, and
+`tests/test_reported_numbers.py` fails if any table in this README disagrees
+with them.
+
+## 3.3) Baseline Implementation (Part 01)
+
+### 3.3.1) Baseline Model Configuration
+
+The Part 1 baseline encodes each question **independently**, concatenates the
+two pooled `[CLS]` vectors and applies a single linear classifier:
+
+| Component | Setting |
+|---|---|
+| Encoder | minBERT `bert-base-uncased`, all layers fine-tuned |
+| Sentence representation | `pooler_output` of each question separately |
+| Pair representation | `concat(emb1, emb2)`, 1536-dim |
+| Classifier | single linear layer 1536 → 1 |
+| Loss | binary cross entropy with logits |
+
+### 3.3.2) Baseline Training Procedure
+
+Learning rate 1e-5, batch size 64, 10 epochs, dropout 0.1, AdamW. The
+checkpoint with the best development accuracy is kept.
+
+### 3.3.3) Baseline Results
+
+| Metric | Value |
+|---|---:|
+| Development accuracy | **0.779** |
+| PAWS-Wiki accuracy (zero-shot) | 0.555 |
+| Swap flip rate | 0.092 |
+| Low-overlap positive accuracy | 0.780 |
+
+The limitation is **structural, not a matter of tuning**. Because the two
+questions never meet inside the encoder, the logit is *additive* in the two
+questions: the model can measure how paraphrase-like each question looks on its
+own, but it cannot express which word in `q1` corresponds to which word in
+`q2`. The 0.092 flip rate confirms the symmetry problem — 9.2% of pairs change
+their prediction when the two questions are exchanged, even though the label
+does not.
+
+## 3.4) Experiments (Part 02)
+
+Every experiment fixes one recipe and changes exactly one thing against a
+seed-matched control. The shared recipe is learning rate 2e-5, batch size 32,
+dropout 0.1, weight decay 0.01, warmup ratio 0.06, gradient clipping 1.0, four
+epochs with early-stopping patience 2.
+
+### 3.4.1) Cross-encoding the sentence pair
+
+The two questions are encoded as **one joint sequence**,
+`[CLS] q1 [SEP] q2 [SEP]`, with the segment IDs passed into minBERT so that
+BERT's pretrained segment-B embedding is active. Every layer of self-attention
+can then attend across the pair. This required extending `BertModel.embed()`
+and `BertModel.forward()` to accept `token_type_ids`, which the scaffold had
+hard-coded to zeros.
+
+| Run | Change | Dev accuracy | PAWS | Flip rate |
+|---|---|---:|---:|---:|
+| Part 1 | additive bi-encoder | 0.779 | 0.555 | 0.092 |
+| `e1a` | cross-encoder, Part 1 recipe | 0.889 | 0.485 | 0.055 |
+| `e1b` | cross-encoder, standard recipe | **0.890** | 0.472 | 0.046 |
+
+This is by far the dominant improvement: **+0.111 accuracy**, an order of
+magnitude beyond the seed noise floor of ±0.001–0.002. It also shows the first
+trade-off of the task: PAWS accuracy *falls* from 0.555 to 0.472. The
+bi-encoder was near chance on PAWS because it was near chance at everything;
+the cross-encoder is confidently wrong on adversarial overlap.
+
+### 3.4.2) Re-initialising the top encoder layers
+
+Zhang et al. (2021) report gains from discarding the top pretrained layers on
+small datasets. QQP is not small, and the intervention was worse.
+
+| Run | Change | Dev accuracy |
+|---|---|---:|
+| `e1b` | 0 layers re-initialised | **0.890** |
+| `e2` | top 2 layers re-initialised | 0.884 |
+
+### 3.4.3) Swap augmentation
+
+Since the label is symmetric, every training pair `(q1, q2, y)` is also a valid
+training pair `(q2, q1, y)`. Adding the reversed copy attacks the flip rate
+directly.
+
+| Run | Change | Dev accuracy | Flip rate |
+|---|---|---:|---:|
+| `e1b` | cross-encoder | 0.890 | 0.046 |
+| `e3` | + swap augmentation | **0.892** | **0.026** |
+
+The flip rate is cut almost in half at unchanged accuracy. Order invariance is
+a property of the task that the model does **not** learn by itself.
+
+### 3.4.4) Transitive-closure augmentation (negative result)
+
+Paraphrase is an equivalence relation, so if `(a, b)` and `(b, c)` are both
+positive then `(a, c)` is implied. Building the graph over the training split
+and adding the implied positives should, in principle, add information that
+surface similarity cannot supply — especially for **low-overlap positives**,
+the hardest subgroup.
+
+| Run | Change | Dev accuracy | Low-overlap positives |
+|---|---|---:|---:|
+| `e1b` | no closure | 0.890 | 0.842 |
+| `e5b` | 25% closure dose | 0.890 | 0.849 |
+| `e5c` | 50% closure dose | 0.889 | 0.853 |
+| `e4` | full closure | 0.891 | **0.861** |
+| `e6` | full closure, loss weight 0.5 | 0.889 | 0.848 |
+| `e7` | closure + derived negatives | 0.887 | 0.834 |
+| `e5` | **size-matched replacement control** | 0.880 | 0.820 |
+
+The targeted subgroup improved **monotonically with dose**, 0.842 → 0.861,
+which is exactly the predicted mechanism. Aggregate accuracy did not move. The
+size-matched control — same number of training pairs, closure pairs replacing
+original pairs instead of being added — is clearly worse at 0.880, so the mild
+aggregate gain of `e4` comes from *more data*, not from the relation.
+
+The conclusion is that transitive closure **shifts the decision boundary
+towards low-overlap positives rather than adding information**. It is reported
+here as a negative result rather than dropped, because the dose–response curve
+and the matched control are what make that conclusion safe.
+
+### 3.4.5) R-Drop
+
+R-Drop (Liang et al., 2021) passes each batch through the model twice with
+independent dropout masks and adds the symmetric KL divergence between the two
+predicted distributions to the loss. It regularises towards a
+dropout-invariant function and costs nothing at inference time.
+
+| Run | Change from seed-matched `e3` | Dev accuracy | Delta | Flip rate |
+|---|---|---:|---:|---:|
+| `e3` | swap augmentation | 0.892 | — | 0.026 |
+| `rd05` | + R-Drop `α = 0.5` | **0.895** | **+0.003** | **0.022** |
+
+This is the best individual in-domain model and also the lowest flip rate.
+
+### 3.4.6) PAWS-Wiki replay
+
+PAWS-Wiki (Zhang et al., 2019) pairs have very high lexical overlap and
+adversarial labels, so a model that relies on the overlap shortcut fails on
+them. Replacing 10–20% of the QQP updates with PAWS training batches, **at a
+fixed total update budget**, tests whether the shortcut can be removed without
+paying for it in domain.
+
+| Run | Change from seed-matched `e3` | Dev accuracy | PAWS | Flip rate |
+|---|---|---:|---:|---:|
+| `e3` | swap augmentation | 0.892 | 0.479 | 0.026 |
+| `paws10` | + 10% PAWS replay | 0.892 | 0.902 | 0.026 |
+| `paws20` | + 20% PAWS replay | 0.893 | **0.918** | 0.028 |
+
+This is the largest effect in the whole study after cross-encoding: PAWS
+accuracy rises from 0.479 to 0.918, **+0.439**, at unchanged QQP accuracy.
+
+Only PAWS *training* data may enter training. The loader enforces this: it
+rejects any path whose name contains `dev`, `validation` or `test`, so a
+diagnostic split cannot leak into the training distribution.
+
+### 3.4.7) Cross-fitted ensemble
+
+The final prediction rule is an equal-weight average of the **probabilities**
+of five checkpoints with one tuned decision threshold. Both the membership and
+the threshold are choices made on the development split, so quoting the
+resulting development accuracy directly would be optimistic.
+
+The selection is therefore **cross-fitted**: the development split is divided
+into five folds, the five members and the threshold are chosen on four folds,
+and the rule is scored on the held-out fifth. No example is ever used to choose
+the rule that predicts it.
+
+| Estimate | Dev accuracy |
+|---|---:|
+| Best single model (`rd05`) at threshold 0.5 | 0.895 |
+| **Five-fold cross-fitted estimate** | **0.898** |
+| Five-member mean at threshold 0.5, refit on all dev | 0.899 |
+| Five-member mean at threshold 0.598, refit on all dev | **0.901** |
+
+The gain over the best single model is **+0.006**, with a paired bootstrap 95%
+confidence interval of `[0.004, 0.008]` over 2,000 resamples and a two-sided
+`p < 0.001`. The selected probabilities have Brier score 0.081, 15-bin expected
+calibration error 0.057 and negative log-likelihood 0.317.
+
+**0.898 is the honest number** and is the one that should be compared against a
+single model. 0.901 is reported for transparency as a descriptive score.
+
+### 3.4.8) Hyperparameter Optimization
+
+No unstructured search was run. The recipe was fixed once from published
+fine-tuning practice, and every experiment changes exactly one thing, so each
+number above answers a specific question. The parameters that *were* varied:
+
+| Parameter | Candidates | Choice | Why these candidates |
+|---|---|---|---|
+| Pair encoding | bi-encoder, cross-encoder | cross | tests whether token-level interaction is needed at all |
+| Re-initialised top layers | 0, 2 | 0 | Zhang et al. (2021) report gains for small data; QQP is large |
+| R-Drop `α` | 0, 0.5 | 0.5 | the value reported for GLUE-scale classification |
+| PAWS replay rate | 0, 10%, 20% | 20% for robustness | a dose–response pair, not a grid |
+| Closure dose / weight | 25%, 50%, 100%, weight 0.5 | rejected | a dose–response check of a negative result |
+| Ensemble threshold | five-fold cross-fitted | 0.598 | selection and evaluation kept disjoint |
+
+## 3.5) Summary of All Experiments
+
+| Experiment | Main configuration | Dev accuracy | PAWS | Flip rate |
+|---|---|---:|---:|---:|
+| Baseline Part 01 | additive bi-encoder, lr 1e-5 | 0.779 | 0.555 | 0.092 |
+| Cross-encoder | joint `[CLS] q1 [SEP] q2 [SEP]` | 0.890 | 0.472 | 0.046 |
+| Top-2 layer re-initialisation | cross-encoder + reinit 2 | 0.884 | 0.485 | 0.047 |
+| Swap augmentation | cross-encoder + reversed pairs | 0.892 | 0.479 | 0.026 |
+| Transitive closure (full) | closure positives added | 0.891 | 0.464 | 0.047 |
+| Closure, size-matched control | closure replaces originals | 0.880 | 0.476 | 0.057 |
+| Closure + derived negatives | closure with implied negatives | 0.887 | 0.489 | 0.056 |
+| R-Drop | swap + `α = 0.5` | **0.895** | 0.477 | **0.022** |
+| PAWS replay 10% | swap + 10% PAWS batches | 0.892 | 0.902 | 0.026 |
+| PAWS replay 20% | swap + 20% PAWS batches | 0.893 | **0.918** | 0.028 |
+| **Best Part 2 configuration** | **five-model cross-fitted ensemble** | **0.898** | — | — |
+
+## 3.6) Results
+
+| **Quora Question Pairs (QQP)** | **Accuracy** | **PAWS accuracy** | **Swap flip rate** |
+|---|---:|---:|---:|
+| Baseline (Part 1 additive bi-encoder) | 0.779 | 0.555 | 0.092 |
+| Improvement 1 — cross-encoder | 0.890 | 0.472 | 0.046 |
+| Improvement 2 — cross-encoder + swap augmentation | 0.892 | 0.479 | 0.026 |
+| Improvement 3 — swap + R-Drop (`α=0.5`) | 0.895 | 0.477 | **0.022** |
+| Improvement 4 — swap + 10% PAWS replay | 0.892 | 0.902 | 0.026 |
+| Improvement 5 — swap + 20% PAWS replay | 0.893 | **0.918** | 0.028 |
+| Improvement 6 — five-model ensemble, cross-fitted estimate | 0.898 | — | — |
+| Improvement 6 — five-model ensemble, development refit¹ | **0.901** | — | — |
+
+¹ Selection and threshold refit on all development examples: a descriptive
+score, not an unbiased estimate. The unbiased estimate of the same procedure is
+0.898.
+
+The submitted test predictions in
+`predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
+ensemble. The full report, including the per-experiment protocol and the
+diagnostics, is in [`docs/task-qqp.md`](docs/task-qqp.md).
+
+## 3.7) Visualizations
+
+Development accuracy per epoch for the three matched improvement runs:
+
+```mermaid
+xychart-beta
+    title "QQP development accuracy by epoch"
+    x-axis [1, 2, 3, 4]
+    y-axis "Accuracy" 0.880 --> 0.897
+    line "R-Drop 0.5" [0.8907, 0.8943, 0.8948, 0.8951]
+    line "PAWS 10%" [0.8858, 0.8903, 0.8893, 0.8921]
+    line "PAWS 20%" [0.8811, 0.8904, 0.8888, 0.8925]
+```
+
+R-Drop is ahead from the first epoch and keeps a small, stable margin: it
+regularises rather than changing what the model can represent. Both PAWS runs
+start clearly lower — a tenth or a fifth of their updates come from a different
+distribution — and only catch up by the fourth epoch, which is the in-domain
+price paid for the large robustness gain.
+
+The two axes the improvements move, side by side:
+
+```mermaid
+xychart-beta
+    title "In-domain accuracy and PAWS robustness are separate axes"
+    x-axis ["Part 1", "cross", "swap", "R-Drop", "PAWS 10%", "PAWS 20%"]
+    y-axis "Accuracy" 0.4 --> 1.0
+    line "QQP dev accuracy" [0.779, 0.890, 0.892, 0.895, 0.892, 0.893]
+    line "PAWS accuracy" [0.555, 0.472, 0.479, 0.477, 0.902, 0.918]
+```
+
+The two lines are almost independent. R-Drop moves the first and not the
+second; PAWS replay moves the second and not the first. Neither improvement
+subsumes the other, which is the reason both are reported.
+
+## 3.8) Analysis
+
+The Part 1 baseline was limited by its architecture rather than its
+hyperparameters. Because it never lets the two questions interact, its logit is
+additive in them, and no amount of tuning can recover token-level
+correspondence. Replacing it with a cross-encoder produced **+0.111**, larger
+than every other intervention in this task combined.
+
+After that, the interesting result is that **in-domain accuracy and adversarial
+robustness moved independently**. R-Drop gave the best development accuracy
+(0.895) and the lowest flip rate (0.022) while leaving PAWS accuracy at 0.477.
+PAWS replay raised PAWS accuracy to 0.918 while leaving development accuracy
+unchanged. A single development number would have hidden this completely, and
+it is the main argument for measuring the three diagnostics on every
+checkpoint.
+
+The transitive-closure experiment is the clearest negative result. Its
+mechanism worked exactly as predicted — low-overlap positive accuracy rose
+monotonically with dose — and the aggregate metric still did not move, while a
+size-matched control showed that the small aggregate gain came from extra data
+rather than from the relation. It is reported in full because a mechanism that
+works without moving the metric is a finding about the metric.
+
+Finally, the swap flip rate is a reminder that a symmetric label does not
+produce a symmetric model. The cross-encoder flips 4.6% of its predictions
+under an exchange that provably cannot change the label; adding the reversed
+pairs to training halves that. This is a defect that development accuracy alone
+never surfaces.
+
+**Limitations.** The R-Drop and PAWS screens are single-seed, and the seed table
+in [`docs/task-qqp.md`](docs/task-qqp.md#seed-variation) puts the noise floor at
+±0.001–0.002, so the +0.003 R-Drop gain is suggestive rather than settled. The
+ensemble is cross-fitted, but all fifteen candidate checkpoints were produced
+during development against the same development split, so the 0.898 estimate is
+unbiased for the *selection procedure* and not for the whole research process.
+
+## 3.9) References
+
+- Devlin et al. (2019), [BERT](https://aclanthology.org/N19-1423/).
+- Liang et al. (2021), [R-Drop: Regularized Dropout for Neural Networks](https://proceedings.neurips.cc/paper/2021/hash/5a66b9200f29ac3fa0ae244cc2a51b39-Abstract.html).
+- Zhang et al. (2019), [PAWS: Paraphrase Adversaries from Word Scrambling](https://aclanthology.org/N19-1131/).
+- Zhang et al. (2021), [Revisiting Few-sample BERT Fine-tuning](https://openreview.net/forum?id=cO1IH43yUF).
+- Dror et al. (2018), [The Hitchhiker's Guide to Testing Statistical Significance in NLP](https://aclanthology.org/P18-1128/).
+
 
 # 4) Bart Paraphrase Type Detection
 
@@ -737,6 +1179,358 @@ Because MCC is the primary evaluation metric for this task, **Mean pooling would
 ## 4.7) Visualizations
 
 ## 4.8) References
+
+# 5) BART Paraphrase Type Generation
+
+# 6) BONUS: Multitask Classification (SST + QQP + STS in one model)
+
+## 6.1) Task Description
+
+Appendix D.2 asks for **one model that performs sentiment classification,
+paraphrase detection and semantic textual similarity simultaneously**, and for a
+comparison against training the three tasks separately.
+
+One shared minBERT encoder feeds three task heads. Each optimizer step draws a
+batch from one task, sampled from a task distribution, and applies that task's
+loss. The comparison metric is the unweighted mean of SST accuracy, QQP
+accuracy and STS Pearson correlation on the development splits.
+
+Two questions are asked beyond the required baseline:
+
+1. **How much should the largest task dominate?** QQP contributes 135k training
+   pairs against 7.9k for SST and 5.7k for STS.
+2. **Does conditional computation help?** If different tasks need different
+   features, a Mixture-of-Experts layer should let the model allocate capacity
+   per task instead of sharing one dense pathway.
+
+## 6.2) Training and Execution
+
+```bash
+# Multitask baseline and the sampling study
+sbatch scripts/bonus_d2/train.sh mt-prop 11711    # proportional sampling
+sbatch scripts/bonus_d2/train.sh mt-sqrt 11711    # square-root sampling
+sbatch scripts/bonus_d2/train.sh mt-mmoe 11711    # submitted architecture
+sbatch scripts/bonus_d2/train.sh mt-smoe 11711    # sparse MoE encoder
+
+# Single-task controls, the comparison the task asks for
+sbatch scripts/bonus_d2/train.sh st-sst 11711
+sbatch scripts/bonus_d2/train.sh st-qqp 11711
+sbatch scripts/bonus_d2/train.sh st-sts 11711
+
+# Scoring, diagnostics and the submitted predictions
+sbatch scripts/bonus_d2/run_screen_summary.sh
+sbatch scripts/bonus_d2/run_diagnostics.sh
+sbatch scripts/bonus_d2/run_final_inference.sh
+```
+
+Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
+same number of optimizer updates for every sampling schedule so that the
+schedule and not the compute budget is what changes. 22 training runs in total.
+
+## 6.3) Baseline Implementation
+
+### 6.3.1) Model Configuration
+
+| Component | Setting |
+|---|---|
+| Encoder | one shared minBERT `bert-base-uncased`, 109.5M parameters |
+| SST head | linear 768 → 5 on the pooled `[CLS]` vector, cross-entropy loss |
+| QQP head | linear 768 → 1 on the cross-encoded pair, BCE-with-logits loss |
+| STS head | linear 768 → 1 on the cross-encoded pair, MSE on standardized targets |
+| Sampling | one task per batch, drawn proportionally to training-set size |
+| Recipe | lr 2e-5, batch 32, dropout 0.1, warmup 0.06, 4 epochs |
+
+Sentence-pair tasks reuse the QQP cross-encoding, `[CLS] a [SEP] b [SEP]` with
+segment IDs, so QQP and STS see an identical input format.
+
+### 6.3.2) Baseline Results
+
+| Model | SST acc. | QQP acc. | STS Pearson | Mean |
+|---|---:|---:|---:|---:|
+| Three separate single-task models | **0.532** | **0.892** | 0.869 | **0.764** |
+| Shared encoder, proportional sampling | 0.525 | 0.891 | 0.867 | 0.761 |
+
+All values are means over the three seeds.
+
+## 6.4) Experiments
+
+### 6.4.1) Does multitask training help at all?
+
+**It does not beat three separate models on the mean, and it does not lose
+either.** What it does is *redistribute*:
+
+| Task | Single-task | Multitask | Transfer |
+|---|---:|---:|---:|
+| SST accuracy | 0.532 | 0.514 | **−0.018** |
+| QQP accuracy | 0.892 | 0.889 | −0.003 |
+| STS Pearson | 0.869 | 0.883 | **+0.014** |
+
+The pattern follows **input format rather than dataset size**. STS is a
+sentence-pair task encoded exactly like QQP, and it absorbs QQP's 135k pairs of
+supervision. Single-sentence SST shares nothing with the other two and is
+crowded out.
+
+The argument for the multitask model is therefore not accuracy. It is that it
+reaches the same mean with **one 109.5M encoder instead of three**.
+
+### 6.4.2) How much should the largest task dominate?
+
+Task `i` is sampled with probability proportional to `n_i^α`. Three canonical
+settings were compared at a fixed update budget.
+
+| Schedule | `α` | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
+|---|---:|---:|---:|---:|---:|
+| Proportional | 1.0 | 0.7599 | 0.7616 | 0.7611 | 0.7609 ± 0.0009 |
+| **Square-root** | 0.5 | 0.7618 | 0.7619 | 0.7623 | **0.7620 ± 0.0002** |
+
+**Square-root sampling beat proportional sampling on every seed**, with
+non-overlapping distributions. This is the one intervention in the bonus task
+that survives replication, and it is the improvement this section claims.
+
+### 6.4.3) Dense example-level experts (Ma et al., 2018)
+
+Four adapters above the pooled representation separate *capacity* from
+*routing*: a single expert, a parameter-matched dense MLP, a shared-gate OMoE,
+and a task-gated **MMoE** with four shared `768 → 192 → 768` experts and one
+gate per task, at a cost of 1.2M parameters.
+
+| Adapter | Mean (seed 11711) |
+|---|---:|
+| Parameter-matched dense MLP | 0.7589 |
+| Single expert | 0.7632 |
+| Shared-gate OMoE | 0.7620 |
+| **Task-gated MMoE** | **0.7634** |
+
+MMoE beats the parameter-matched dense control by 0.005, which is the claim Ma
+et al. make. Over three seeds, however, its advantage disappears
+(0.7617 ± 0.0039 against 0.7620 ± 0.0002 for the plain shared encoder).
+
+### 6.4.4) Sparse Mixture-of-Experts inside the encoder (negative result)
+
+The main architectural work is a **Mixtral-style sparse Mixture-of-Experts
+encoder** in `moe.py`. In the top four encoder layers the dense feed-forward
+network is replaced by eight independent experts and a learned router that
+sends each **token** to its top-2 experts, so capacity grows eightfold while the
+cost per token only doubles. Three implementation decisions matter at
+fine-tuning scale:
+
+- experts are initialised as copies of the pretrained feed-forward network
+  (**sparse upcycling**, Komatsuzaki et al., 2023), which makes the converted
+  model an exact re-parameterisation of dense minBERT at step zero — asserted by
+  the test suite to within 1e-5;
+- the Switch Transformer load-balancing loss decides whether the router
+  differentiates at all, which turns out to be the decisive hyperparameter;
+- padded positions are excluded from routing, so they neither consume expert
+  capacity nor distort the load statistics.
+
+Six sparse runs test top-1 versus top-2 routing, the balancing loss, replicated
+versus split expert initialisation, random versus pretrained initialisation,
+and expert placement.
+
+| Sparse variant | Mean (seed 11711) | Note |
+|---|---:|---|
+| Top-2, upcycled, balancing 0.01 | 0.7620 | the reference sparse model |
+| Top-1 routing | 0.7602 | halves the compute, costs 0.002 |
+| Experts in every third layer | 0.7636 | same expert budget, different depth |
+| **Random expert initialisation** | 0.7579 | −0.004 at identical parameter count |
+| **Split expert initialisation** | 0.7507 | −0.011, the parameter-matched control |
+
+**No mixture architecture improved the mean.** The two controls that *did* move
+the number are the ones that broke it, and both are larger than the measurement
+resolution: initialising experts randomly instead of upcycling them costs 0.004
+at an identical parameter count, and splitting the pretrained neurons across
+experts instead of replicating them — the only genuinely parameter-matched
+variant — costs 0.011. **Sparse routing is not free capacity**; what carries the
+result is the pretrained feed-forward weights being replicated into every
+expert.
+
+### 6.4.5) The load-balancing loss decides whether experts specialise
+
+The Switch Transformer auxiliary loss exists for systems reasons: it keeps
+expert-parallel training inside a fixed per-expert capacity. This
+implementation has no capacity limit and runs every expert on one GPU, so the
+constraint buys nothing here — and it costs the router its ability to
+differentiate.
+
+| Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
+|---|---:|---:|---:|---:|
+| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 |
+| 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 |
+| 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 |
+
+At the default weight the load is uniform to three decimals in every layer and
+masking an expert out *improves* the development mean in five of eight cases:
+the experts are interchangeable, so the model is dense BERT with extra
+parameters and extra gradient noise. Remove the term and the router genuinely
+specialises — several experts receive no tokens at all — and every expert
+masking then costs accuracy (0.0006 to 0.0075).
+
+**What the specialised router learns is interpretable.** Jensen-Shannon
+divergence between the task routing distributions, without the balancing loss:
+
+| Task pair | Layer 10 | Layer 11 |
+|---|---:|---:|
+| SST vs QQP | 0.042 | 0.038 |
+| SST vs STS | 0.035 | 0.027 |
+| QQP vs STS | 0.002 | 0.002 |
+
+The router does **not** separate the three tasks. It separates
+**single-sentence input from sentence-pair input**: QQP and STS share the
+`[CLS] a [SEP] b [SEP]` encoding and route almost identically, while SST goes
+elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
+0.004, indistinguishable from noise.
+
+## 6.5) Summary of All Experiments
+
+| Experiment | Configuration | Mean ± SD | Seeds |
+|---|---|---:|---:|
+| Single-task controls | three separate models | 0.7643 | 3 |
+| Baseline | shared encoder, proportional sampling | 0.7609 ± 0.0009 | 3 |
+| **Square-root sampling** | `α = 0.5` | **0.7620 ± 0.0002** | 3 |
+| Uniform sampling | `α = 0.0` | 0.7634 | 1 |
+| Parameter-matched dense MLP | above pooled vector | 0.7589 | 1 |
+| Single expert | above pooled vector | 0.7632 | 1 |
+| Shared-gate OMoE | above pooled vector | 0.7620 | 1 |
+| **Task-gated MMoE (submitted)** | four experts, one gate per task | 0.7617 ± 0.0039 | 3 |
+| Sparse MoE encoder | 8 experts, top-2, balancing 0.01 | 0.7608 ± 0.0026 | 3 |
+| Sparse MoE, balancing 0.001 | | 0.7616 ± 0.0028 | 3 |
+| Sparse MoE, no balancing | | 0.7608 ± 0.0024 | 3 |
+| Sparse MoE, top-1 routing | | 0.7602 | 1 |
+| Sparse MoE, every third layer | | 0.7636 | 1 |
+| Sparse MoE, random init | | 0.7579 | 1 |
+| Sparse MoE, split init | | 0.7507 | 1 |
+
+## 6.6) Results
+
+| **BONUS D.2 — multitask SST + QQP + STS** | **SST acc.** | **QQP acc.** | **STS Pearson** | **Mean** |
+|---|---:|---:|---:|---:|
+| Three single-task models (mean of three) | **0.532** | **0.892** | 0.869 | **0.764** |
+| Baseline — shared encoder, proportional sampling | 0.525 | 0.891 | 0.867 | 0.761 |
+| Improvement 1 — square-root task sampling | 0.514 | 0.889 | **0.883** | **0.762** |
+| Improvement 2 — task-gated MMoE (submitted) | 0.520 | 0.883 | 0.882 | **0.762** |
+| Sparse Mixtral-style MoE encoder (negative result) | 0.513 | 0.887 | 0.883 | 0.761 |
+
+All rows are means over seeds 11711, 42 and 1234. The submitted multitask model
+is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,
+development and test outputs. Every multitask configuration is statistically
+tied on this metric, so the choice rests on MMoE being the architectural
+contribution of the task rather than on a score difference the metric cannot
+resolve. Per-seed values, all four single-seed controls and the full sparse
+study are in [`docs/bonus-d2-multitask.md`](docs/bonus-d2-multitask.md#results).
+
+## 6.7) Visualizations
+
+The same six configurations plotted **per seed** rather than averaged. Each
+line is one seed:
+
+```mermaid
+xychart-beta
+    title "Bonus D.2 development mean, one line per seed"
+    x-axis [PROP, SQRT, MMoE, SMoE, "SMoE aux .001", "SMoE aux 0"]
+    y-axis "Mean of SST, QQP, STS" 0.755 --> 0.767
+    line "seed 11711" [0.7599, 0.7618, 0.7634, 0.7620, 0.7648, 0.7636]
+    line "seed 42" [0.7616, 0.7619, 0.7572, 0.7625, 0.7599, 0.7597]
+    line "seed 1234" [0.7611, 0.7623, 0.7645, 0.7583, 0.7601, 0.7592]
+```
+
+The lines cross repeatedly. Seed 11711 ranks MMoE, `SMoE aux .001` and
+`SMoE aux 0` at the top; seed 42 ranks all three at the bottom; seed 1234
+disagrees with both. Only `SQRT` is stable, which is why it is the one
+improvement this section claims. **This plot is the argument for the three-seed
+protocol**, and the reason three earlier single-seed conclusions in this
+repository were withdrawn.
+
+Router load entropy against the balancing weight, where the mechanism *is*
+monotone and reproducible:
+
+```mermaid
+xychart-beta
+    title "Mean router load entropy by balancing weight (uniform ceiling 2.079)"
+    x-axis ["weight 0", "weight 0.01"]
+    y-axis "Mean load entropy" 1.4 --> 2.1
+    bar [1.484, 2.077]
+```
+
+Each bar is the mean over all three tasks and all four MoE layers, from
+`analysis/diag/bonus_d2/routing_smoe_noaux.json` and `routing_smoe.json`. The
+balancing loss cleanly controls how much the router differentiates: from strong
+specialisation with dead experts at weight 0, to a load that is uniform to
+three decimals at the Switch Transformer default. The contrast between this
+plot and the one above is the summary of the bonus task — **the intervention
+has a large, reproducible effect on the mechanism and no resolvable effect on
+the metric.**
+
+The 0.001 setting is reported in the accuracy table above; its routing report
+was not captured, so it is deliberately absent from this plot rather than
+interpolated.
+
+## 6.8) Analysis
+
+Both starting expectations were wrong, and finding that out required
+replication rather than a better model.
+
+Multitask learning was expected to help the two small tasks and cost a little
+QQP accuracy. Instead the transfer followed **input format**: STS gained
++0.014 because it is encoded exactly like QQP, and single-sentence SST lost
+0.018 because it shares nothing with the other two.
+
+Sparse routing was expected to beat the dense adapters, because the mixture
+sits inside the encoder where representations are still task-differentiated
+rather than on top of a single pooled vector. It did not. Nothing beat the
+plain shared encoder on the mean.
+
+**Why the aggregate is so insensitive.** SST development accuracy is measured on
+1,974 examples, giving a standard error near 0.011. Propagated through the
+equally weighted three-task mean alongside QQP (0.0017) and STS (about 0.006),
+the reported multitask mean carries a standard error of roughly **0.004**.
+Every architectural difference in this study is smaller than that, and the
+positive and negative transfer described above partly cancel inside the same
+number. The metric cannot resolve these architectures, which is why the
+conclusions above rest on the controls that fall outside it: expert
+initialisation (−0.011 for the parameter-matched split), and the routing
+diagnostics.
+
+At seed 11711 alone, MMoE, the no-balancing sparse model and the 0.001
+balancing weight each looked like clear winners. None survived two more seeds.
+That is the most transferable finding here: **at this scale the standard
+sparse-MoE recipe changes what the model *does* without changing what it
+*scores*.**
+
+## 6.9) References
+
+- Liu et al. (2019), [Multi-Task Deep Neural Networks for Natural Language Understanding](https://aclanthology.org/P19-1441/).
+- Ma et al. (2018), [Modeling Task Relationships in Multi-task Learning with Multi-gate Mixture-of-Experts](https://doi.org/10.1145/3219819.3220007).
+- Shazeer et al. (2017), [Outrageously Large Neural Networks](https://openreview.net/forum?id=B1ckMDqlg).
+- Fedus, Zoph and Shazeer (2022), [Switch Transformers](https://jmlr.org/papers/v23/21-0998.html).
+- Zoph et al. (2022), [ST-MoE: Designing Stable and Transferable Sparse Expert Models](https://arxiv.org/abs/2202.08906).
+- Jiang et al. (2024), [Mixtral of Experts](https://arxiv.org/abs/2401.04088).
+- Komatsuzaki et al. (2023), [Sparse Upcycling](https://openreview.net/forum?id=T5nUQDrM4u).
+
+
+# AI-Usage Card
+
+Artificial intelligence assisted the development of this project. The
+disclosure framework is [AI Usage Cards](https://ai-cards.org/); the
+group publishes the project-specific card and links it here.
+
+**What AI was used for:** literature discovery, experiment planning,
+implementation review, test design, debugging, organising results, and writing
+documentation.
+
+**What AI was not used for:** AI did not produce labels, did not inspect
+official test labels, did not select any model using the official test split,
+and did not edit prediction values by hand.
+
+**Verification.** Every value reported for QQP and for the multitask bonus task
+is checked against the tracked diagnostic JSON files under `analysis/diag/`, and
+`tests/test_reported_numbers.py` fails the test suite if a table in this README
+disagrees with them. The known failure modes — implementation defects,
+incorrect literature summaries and overconfident interpretation — were mitigated
+by primary-source review, controlled ablations, cross-fitting, automated tests,
+and explicit single-seed qualifications.
+
+Each member remains responsible for the code and claims in their own section,
+and completes their own declaration above before submission.
 
 # Acknowledgement
 
