@@ -13,9 +13,9 @@ from optimizer import AdamW
 import ast
 from sklearn.model_selection import train_test_split
 from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit
+from bart_detection_contrastive_learning import *
 
 TQDM_DISABLE = False
-
 
 class BartWithClassifier(nn.Module):
     def __init__(self, num_labels=26, dropout=0.2, pooling="mean"):
@@ -814,21 +814,29 @@ def get_args():
         help="Pooling strategy for the classification head"
     )
 
+    parser.add_argument(
+        "--contrastive",
+        action="store_true",
+        help="Enable contrastive pretraining before classification training"
+    )
+
     args = parser.parse_args()
     return args
 
 
 def finetune_paraphrase_detection(args):
 
-    model = BartWithClassifier(dropout=args.dropout, pooling=args.pooling)
     device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
-    model.to(device)
+
+    # ------------------------------------------------------------
+    # Load ETPC
+    # ------------------------------------------------------------
 
     train_dataset = pd.read_csv("data/etpc-paraphrase-train.csv")
     test_dataset = pd.read_csv("data/etpc-paraphrase-detection-test-student.csv")
 
     # ------------------------------------------------------------
-    # Create 26-dimensional multi-label targets
+    # Create 26-dimensional multi-label targets for stratified split
     # BEFORE splitting the data.
     # ------------------------------------------------------------
 
@@ -858,6 +866,64 @@ def finetune_paraphrase_detection(args):
 
     print(f"Train samples: {len(train_dataset)}")
     print(f"Dev samples: {len(dev_dataset)}")
+
+    # Create BART classifier.
+    model = BartWithClassifier(dropout=args.dropout, pooling=args.pooling)
+    model.to(device)
+
+    if args.contrastive:
+
+        # ============================================================
+        # STAGE 1: CONTRASTIVE PRETRAINING
+        # ============================================================
+
+        print("\n" + "=" * 60)
+        print("STAGE 1: CONTRASTIVE PRETRAINING")
+        print("=" * 60)
+
+        contrastive_model = BartSentenceEncoder(projection_dim=256, pooling=args.pooling)
+
+        contrastive_model.to(device)
+
+        # Use ONLY the training split.
+        #
+        # Do not contrastively train on dev data, because that would
+        # leak development information into the model.
+        contrastive_data = transform_contrastive_data(
+            train_dataset,
+            max_length=256
+        )
+
+        contrastive_model = train_contrastive(
+            model=contrastive_model,
+            train_data=contrastive_data,
+            device=device,
+            epochs=3,
+            lr=1e-5,
+            temperature=0.05
+        )
+
+        # ------------------------------------------------------------
+        # Transfer contrastively pretrained BART weights
+        # ------------------------------------------------------------
+
+        model.bart.load_state_dict(
+            contrastive_model.bart.state_dict()
+        )
+
+        print("Transferred contrastively pretrained BART weights to the ETPC classifier.")
+
+        # ============================================================
+        # STAGE 2: ETPC CLASSIFICATION
+        # ============================================================
+
+        print("\n" + "=" * 60)
+        print("STAGE 2: ETPC CLASSIFICATION")
+        print("=" * 60)
+
+    # ------------------------------------------------------------
+    # Class weights
+    # ------------------------------------------------------------
 
     # Calculate class weights from Training Data ONLY
     pos_weight = calculate_pos_weights(train_dataset)

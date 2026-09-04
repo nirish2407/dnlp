@@ -1174,6 +1174,48 @@ Overall, the experiments indicate that **Mean pooling provides the most effectiv
 
 Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
 
+### 4.5.9) Contrastive Learning pretraining
+
+**Motivation:** In the standard classification setup, BART is directly fine-tuned for the 26-class multi-label paraphrase-type classification task. However, the ETPC dataset contains sentence pairs that are known to be paraphrases. These sentence pairs can be used to first teach BART to learn meaningful semantic representations before performing the downstream classification task. Contrastive Learning is therefore introduced as an additional pretraining stage, where the two sentences in each ETPC pair are treated as a positive pair and other sentences in the same batch are treated as negative examples.
+
+The experiment consists of two stages. In **Stage 1**, BART is contrastively pretrained using a symmetric InfoNCE loss with a temperature of **0.05**. The sentence representations are passed through a projection head to obtain 256-dimensional normalized embeddings. In **Stage 2**, only the pretrained BART encoder weights are transferred to the ETPC classification model. The contrastive projection head is discarded, and the BART encoder is fine-tuned for the 26-class multi-label classification task.
+
+Only the **training split** is used for contrastive pretraining to avoid leaking development-set information into the model.
+
+#### Stage 1: Contrastive pretraining
+
+The dataset was split into **2,179 training samples** and **551 development samples**. The contrastive pretraining was performed for **3 epochs** using only the 2,179 training samples.
+
+| Epoch | Contrastive Loss |
+|------:|-----------------:|
+| 1 | 0.0878 |
+| 2 | 0.0084 |
+| 3 | **0.0048** |
+
+The contrastive loss decreased substantially from **0.0878** in Epoch 1 to **0.0048** in Epoch 3. This indicates that the BART encoder was able to learn representations that bring the two sentences from the same paraphrase pair closer together while distinguishing them from other sentences in the batch.
+
+After contrastive pretraining, the pretrained BART encoder weights were transferred to the ETPC classification model. The projection head used for contrastive learning was not transferred.
+
+#### Stage 2: ETPC classification
+
+The contrastively pretrained BART encoder was then fine-tuned for the 26-class multi-label ETPC classification task.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5639 | 0.9049 | 0.0488 | 0.8052 | 0.0930 | New best |
+| 2 | 0.4985 | 0.8997 | 0.2065 | 0.8602 | 0.1528 | New best |
+| 3 | 0.4119 | 0.9201 | 0.5059 | 0.8834 | 0.1942 | New best |
+| 4 | 0.3227 | 0.9382 | 0.6945 | 0.8965 | 0.2030 | New best |
+| 5 | 0.2453 | 0.9553 | 0.7906 | 0.9021 | 0.2067 | New best |
+| 6 | 0.1848 | 0.9695 | 0.8530 | 0.9051 | 0.2055 | No improvement (1/2) |
+| 7 | 0.1424 | 0.9761 | 0.8852 | 0.9073 | **0.2143** | **New best** |
+| 8 | 0.1116 | 0.9811 | 0.9123 | 0.9065 | 0.2056 | No improvement (1/2) |
+| 9 | 0.0936 | 0.9871 | 0.9345 | 0.9086 | 0.2055 | No improvement (2/2) |
+
+Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2143**.
+
+**Final development performance:** Accuracy = **0.907**, MCC = **0.214**.
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
