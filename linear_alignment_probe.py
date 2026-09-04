@@ -63,6 +63,7 @@ import torch.nn.functional as F
 from scipy.stats import pearsonr, spearmanr
 
 from pooling_geometry_analysis import (
+    CANONICAL_TAGS,
     CHECKPOINT_REGISTRY,
     CHECKPOINT_TAGS,
     encode_all_layers_pooled,
@@ -421,7 +422,7 @@ def plot_comparison(output_dir, plot_dir, layer):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
         help="Which of the five canonical model conditions to align.",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")

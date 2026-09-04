@@ -45,6 +45,7 @@ import torch.nn.functional as F
 from scipy.stats import pearsonr, spearmanr
 
 from pooling_geometry_analysis import (
+    CANONICAL_TAGS,
     CHECKPOINT_TAGS,
     encode_all_layers_pooled,
     load_bert_for_tag,
@@ -225,7 +226,7 @@ def plot_layerwise(results, plot_dir, filename, tag):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
         help="Which of the five canonical model conditions to run the layer-wise check for.",
     )
     parser.add_argument(

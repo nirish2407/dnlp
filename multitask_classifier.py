@@ -85,6 +85,14 @@ class MultitaskBERT(nn.Module):
             bert_kwargs["hidden_dropout_prob"] = bert_dropout
         self.bert = BertModel.from_pretrained("bert-base-uncased", **bert_kwargs)
 
+        # Which layer's hidden state predict_similarity pools from. None (the
+        # default, and what every checkpoint saved before this option existed
+        # has) means "use last_hidden_state exactly as returned by a plain
+        # self.bert(ids, mask) call" -- see predict_similarity for why that is
+        # kept as a separate code path rather than unified with the
+        # output_hidden_states one below.
+        self.readout_layer = getattr(config, "readout_layer", None)
+
         # Freeze BERT parameters for pretraining, unfreeze for finetuning
         for param in self.bert.parameters():
             if config.option == "pretrain":
@@ -159,10 +167,31 @@ class MultitaskBERT(nn.Module):
         # The layer-wise pooling study found mean pooling beats [CLS]/pooler at
         # every one of the 12 layers, so this is the readout the similarity head
         # is trained against. The other task heads still use forward().
-        out1 = self.bert(input_ids_1, attention_mask_1)
-        out2 = self.bert(input_ids_2, attention_mask_2)
-        pool1 = masked_mean_pool(out1["last_hidden_state"], attention_mask_1)
-        pool2 = masked_mean_pool(out2["last_hidden_state"], attention_mask_2)
+        #
+        # readout_layer=None (the default) takes the exact original code path:
+        # last_hidden_state from a plain self.bert() call, with no
+        # output_hidden_states request. This is deliberately NOT unified with
+        # the readout_layer branch below, even though bert.py's hidden_states[11]
+        # is numerically identical to last_hidden_state (encode() in bert.py
+        # appends to all_hidden_states after every block, with no embedding
+        # entry prepended, so hidden_states[i] is transformer block i+1's
+        # output and hidden_states[11] IS last_hidden_state) -- requesting
+        # output_hidden_states always would store all 12 layers' activations on
+        # every forward pass even when only the last one is used, which is a
+        # real memory/compute cost existing checkpoints (including tunedC)
+        # never paid and shouldn't start paying just by loading this code.
+        if self.readout_layer is None:
+            out1 = self.bert(input_ids_1, attention_mask_1)
+            out2 = self.bert(input_ids_2, attention_mask_2)
+            hidden1 = out1["last_hidden_state"]
+            hidden2 = out2["last_hidden_state"]
+        else:
+            out1 = self.bert(input_ids_1, attention_mask_1, output_hidden_states=True)
+            out2 = self.bert(input_ids_2, attention_mask_2, output_hidden_states=True)
+            hidden1 = out1["hidden_states"][self.readout_layer - 1]
+            hidden2 = out2["hidden_states"][self.readout_layer - 1]
+        pool1 = masked_mean_pool(hidden1, attention_mask_1)
+        pool2 = masked_mean_pool(hidden2, attention_mask_2)
 
         # Compute cosine similarity between sentence embeddings.
         # More principled than a linear layer for similarity tasks
@@ -285,6 +314,7 @@ def train_multitask(args):
         "local_files_only": args.local_files_only,
         "bert_dropout": args.bert_dropout,
         "freeze_bert_layers": args.freeze_bert_layers,
+        "readout_layer": args.readout_layer,
     }
 
     config = SimpleNamespace(**config)
@@ -630,6 +660,18 @@ def get_args():
         type=int,
         help="freeze the embeddings and the lowest N transformer blocks (0 = train all)",
         default=0,
+    )
+    parser.add_argument(
+        "--readout_layer",
+        type=int,
+        default=None,
+        choices=range(1, 13),
+        help="1-indexed BERT layer predict_similarity pools from (STS only; other task "
+             "heads are unaffected). Default: None, i.e. last_hidden_state exactly as "
+             "before this option existed -- layer 12 in a 12-layer model, but reached via "
+             "a plain forward pass rather than an explicit hidden_states[11] lookup, so "
+             "existing checkpoints (which have no readout_layer in their saved config, "
+             "and so fall back to this default via getattr) remain bit-for-bit reproducible.",
     )
     parser.add_argument(
         "--patience",

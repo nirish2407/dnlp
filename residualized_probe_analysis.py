@@ -68,6 +68,7 @@ from sklearn.preprocessing import StandardScaler
 
 from lexical_baseline_check import content_word_jaccard
 from pooling_geometry_analysis import (
+    CANONICAL_TAGS,
     CHECKPOINT_TAGS,
     POOLING_METHODS,
     encode_all_layers_pooled,
@@ -400,7 +401,7 @@ def plot_comparison(output_dir, plot_dir, pooling="mean_no_special"):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
         help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument(

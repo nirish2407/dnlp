@@ -58,19 +58,23 @@ REPRESENTATIONS = ["raw", "centered"]
 # ---------------------------------------------------------------------------
 # Shared checkpoint registry.
 #
-# Every analysis script identifies model conditions by these five short tags
+# Every analysis script identifies model conditions by these short tags
 # instead of raw --checkpoint paths, so filenames, JSON keys, and plot labels
-# are consistent everywhere. "readout" records how predict_similarity actually
-# pooled embeddings when that checkpoint was TRAINED (pure metadata: none of
-# the analyses in this file or the other four scripts use a checkpoint's own
-# predict_similarity -- they all re-pool raw hidden_states themselves via
-# pool_layer, so this never changes what gets computed, only what gets
-# reported). part1 was trained with BERT's pooler_output (CLS -> dense ->
-# tanh); meanpool and tunedC were trained with masked_mean_pool over ALL
-# tokens including [CLS]/[SEP], i.e. pooling method "mean" in this file's
-# terms, not "mean_no_special". "native_pooling" records that pooling choice
-# for scripts (linear_alignment_probe.py) that must pick a single pooling to
-# represent a checkpoint rather than sweeping all four.
+# are consistent everywhere. The five canonical tags are random_init,
+# pretrained, part1, meanpool, tunedC; tunedC_seed2026/tunedC_seed42/tunedC_L11
+# are secondary tags added for the seed-stability and readout-layer checks and
+# are not part of the "all five" canonical set some scripts' docstrings refer
+# to. "readout" records how predict_similarity actually pooled embeddings when
+# that checkpoint was TRAINED (pure metadata: none of the analyses in this
+# file or the other four scripts use a checkpoint's own predict_similarity --
+# they all re-pool raw hidden_states themselves via pool_layer, so this never
+# changes what gets computed, only what gets reported). part1 was trained with
+# BERT's pooler_output (CLS -> dense -> tanh); meanpool and tunedC were
+# trained with masked_mean_pool over ALL tokens including [CLS]/[SEP], i.e.
+# pooling method "mean" in this file's terms, not "mean_no_special".
+# "native_pooling" records that pooling choice for scripts
+# (linear_alignment_probe.py) that must pick a single pooling to represent a
+# checkpoint rather than sweeping all four.
 # ---------------------------------------------------------------------------
 CHECKPOINT_REGISTRY = {
     "random_init": {
@@ -98,8 +102,37 @@ CHECKPOINT_REGISTRY = {
         "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); dev pearson 0.7356 (epoch 4, regularized, best model)",
         "native_pooling": "mean",
     },
+    # Seed replicates and the layer-11 readout test, added alongside
+    # --readout_layer in multitask_classifier.py. Same config as tunedC
+    # (bert_dropout 0.20, weight_decay 0.05, freeze_bert_layers 3, epochs 6,
+    # patience 3), run via run_sts_seed_and_layer_sweep.sh. Dev pearson is
+    # deliberately NOT filled in below until those jobs have actually run --
+    # see compare_seeds.py for the seed pair's numbers once they exist.
+    "tunedC_seed2026": {
+        "path": "models/finetune-6-1e-05-sts-tunedC_seed2026.pt",
+        "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); same config as tunedC, seed 2026",
+        "native_pooling": "mean",
+    },
+    "tunedC_seed42": {
+        "path": "models/finetune-6-1e-05-sts-tunedC_seed42.pt",
+        "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); same config as tunedC, seed 42",
+        "native_pooling": "mean",
+    },
+    "tunedC_L11": {
+        "path": "models/finetune-6-1e-05-sts-tunedC_L11.pt",
+        "readout": "mean pooling over hidden_states[10] (layer 11, incl. [CLS]/[SEP]); same config and seed as tunedC, --readout_layer 11",
+        "native_pooling": "mean",
+    },
 }
 CHECKPOINT_TAGS = tuple(CHECKPOINT_REGISTRY.keys())
+# The original five, used as every script's --checkpoints DEFAULT so that
+# running any analysis script with no --checkpoints flag keeps behaving
+# exactly as it did before the seed/layer tags existed -- in particular it
+# does not abort with a missing-checkpoint error just because
+# tunedC_seed2026/tunedC_seed42/tunedC_L11 haven't been trained yet.
+# CHECKPOINT_TAGS itself is still the full set and is what --choices allows,
+# so the new tags remain selectable via an explicit --checkpoints.
+CANONICAL_TAGS = ("random_init", "pretrained", "part1", "meanpool", "tunedC")
 
 
 def load_bert_for_tag(tag, device, local_files_only):
@@ -433,7 +466,7 @@ def plot_checkpoint_comparison(output_dir, plot_dir, pooling="mean_no_special", 
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
         help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")

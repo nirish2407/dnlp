@@ -32,7 +32,7 @@ from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
 from datasets import preprocess_string
-from pooling_geometry_analysis import CHECKPOINT_TAGS, load_bert_for_tag
+from pooling_geometry_analysis import CANONICAL_TAGS, CHECKPOINT_TAGS, load_bert_for_tag
 from tokenizer import BertTokenizer
 
 NUM_LAYERS = 12
@@ -262,7 +262,7 @@ def plot_all_checkpoints_comparison(output_dir, plot_dir):
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CHECKPOINT_TAGS),
+        "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
         help="Which of the five canonical model conditions to analyze.",
     )
     parser.add_argument(
