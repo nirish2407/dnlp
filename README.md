@@ -1045,9 +1045,6 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
 | 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
-ChatGPT said:
-Below is a README-ready section for the class-specific MCC-optimized threshold experiment, following the style of your examples. I have kept the interpretation faithful to the results you provided and avoided claiming an improvement over the original code because the original experiment's numerical results were not provided.
-
 ### 4.5.7) Class-specific MCC-optimized prediction thresholds
 
 **Motivation:** In the baseline, a fixed threshold of 0.5 is used for all 26 paraphrase types when converting the model's predicted probabilities into binary labels. However, the paraphrase types are imbalanced and different classes may produce probability distributions with different characteristics. A threshold of 0.5 may therefore be too high for some rare classes or too low for others. To address this, one prediction threshold is optimized independently for each of the 26 classes. The threshold search is based on the Matthews Correlation Coefficient (MCC), which is the main evaluation metric and is more suitable than accuracy for the imbalanced multi-label classification problem.
@@ -1235,6 +1232,38 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2519**.
 
 **Final development performance:** Dev Accuracy = **0.907**, Dev MCC = **0.252**.
+
+### 4.5.11) Additional Linguistic Features
+
+**Motivation:** BART learns contextual representations directly from the sentence pair, but explicit linguistic information may provide additional signals for paraphrase detection. Six handcrafted linguistic features are therefore extracted from each sentence pair using spaCy and combined with the BART sentence-pair representation before classification.
+
+The six linguistic features are:
+
+1. **Lexical overlap** – Jaccard similarity between the sets of lowercase alphabetic tokens in the two sentences.
+2. **Token difference** – Number of non-shared tokens between the two sentences, normalized by the maximum sentence length.
+3. **Length difference** – Absolute difference in sentence lengths, normalized by the maximum sentence length.
+4. **POS similarity** – Similarity between the Part-of-Speech tag distributions of the two sentences.
+5. **NER overlap** – Jaccard similarity between the named entities in the two sentences, considering both entity text and entity type.
+6. **Dependency relation similarity** – Similarity between the distributions of dependency relations in the two sentences.
+
+The resulting linguistic feature vector has **6 dimensions**. It is then concatenated with the 1024-dimensional BART representation before classification.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5665 | 0.9057 | 0.0123 | 0.7345 | 0.0704 | New best |
+| 2 | 0.5124 | 0.9102 | 0.1244 | 0.8497 | 0.1394 | New best |
+| 3 | 0.4523 | 0.9157 | 0.2911 | 0.8790 | 0.1689 | New best |
+| 4 | 0.3894 | 0.9248 | 0.4270 | 0.8905 | 0.1903 | New best |
+| 5 | 0.3234 | 0.9346 | 0.6148 | 0.8922 | 0.1952 | New best |
+| 6 | 0.2714 | 0.9447 | 0.6938 | 0.9028 | 0.2163 | New best |
+| 7 | 0.2292 | 0.9517 | 0.7559 | 0.9030 | 0.2187 | New best |
+| 8 | 0.1963 | 0.9563 | 0.7814 | 0.9060 | **0.2218** | **New best** |
+| 9 | 0.1764 | 0.9651 | 0.8125 | 0.9074 | 0.2203 | No improvement (1/2) |
+| 10 | 0.1588 | 0.9670 | 0.8193 | 0.9063 | 0.2168 | No improvement (2/2) |
+
+Training was stopped after **10 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 8**, achieving a Dev MCC of **0.2218**.
+
+**Final development performance:** Dev Accuracy = **0.906**, Dev MCC = **0.222**.
 
 ## 4.5) Methodology (Improvements Part 02)
 
