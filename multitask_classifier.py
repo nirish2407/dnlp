@@ -343,6 +343,13 @@ def train_multitask(args):
         flush=True,
     )
     optimizer = AdamW(trainable, lr=lr, weight_decay=args.weight_decay)
+    # Linear warmup only; multiplier is permanently 1.0 when warmup_steps=0, so
+    # this is a no-op against every existing run's lr schedule.
+    warmup_steps = max(1, args.warmup_steps)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps) if args.warmup_steps > 0 else 1.0,
+    )
     best_dev_acc = float("-inf")
     best_epoch = 0
     epochs_without_improvement = 0
@@ -378,6 +385,7 @@ def train_multitask(args):
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
+                scheduler.step()
 
                 train_loss += loss.item()
                 num_batches += 1
@@ -401,6 +409,7 @@ def train_multitask(args):
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
+                scheduler.step()
 
                 train_loss += loss.item()
                 num_batches += 1
@@ -422,6 +431,7 @@ def train_multitask(args):
                 )
                 loss.backward()
                 optimizer.step()
+                scheduler.step()
                 train_loss += loss.item()
                 num_batches += 1
 
@@ -681,6 +691,16 @@ def get_args():
         type=int,
         help="stop after this many epochs without dev improvement (0 = disabled, "
              "run all epochs and keep the best checkpoint)",
+        default=0,
+    )
+    parser.add_argument(
+        "--warmup_steps",
+        type=int,
+        help="linearly ramp lr from 0 to --lr over this many optimizer steps, then "
+             "hold constant (no decay). Useful when continuing from a checkpoint "
+             "pretrained on a different task, where a large lr step from the start "
+             "can disrupt what that stage learned. Default 0 = disabled, identical "
+             "to the original constant-lr behaviour.",
         default=0,
     )
     parser.add_argument(
