@@ -44,6 +44,25 @@ Cards 2, 4 and 6 already in this repository are v1.0 and report all of them, so
 `ai-usage-card-v1.sty` keeps the v1.0 section set and all seven group cards
 report the same categories.
 
+The v1.0 cards were produced by the generator at <https://ai-cards.org>, which
+publishes no `.sty`, so this one reproduces their layout. It was matched
+against `4_Bart_Paraphrase_Type_Detection.pdf` on every property measurable
+from the file:
+
+| Property | Cards 2, 4, 6 | Cards 3, 7 |
+|---|---|---|
+| Page size | US Letter, 612x792 | US Letter, 612x792 |
+| Base font size | 10pt | 10pt |
+| Type sizes in use | 7.97 / 9.96 / 11.96 pt | 7.97 / 9.96 / 11.96 pt |
+| Accent colour | `#3389F8` | `#3389F8` |
+| Fonts | CMSS, CMSSBX, CMTT, CMR | CMSS, CMSSBX, CMTT, CMR |
+| Footer | version, URL, export formats | version, URL, export formats |
+| Pages | 3 | 3 |
+
+One deliberate difference: the box header on cards 2, 4 and 6 reads "AI Usage
+Card for Project", the generator's unfilled placeholder. Cards 3 and 7 name
+their task instead.
+
 ## Upstream templates
 
 `upstream/` holds the two files supplied with the project, kept for reference:
