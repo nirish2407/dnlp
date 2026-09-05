@@ -14,20 +14,11 @@ import ast
 from sklearn.model_selection import train_test_split
 from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit
 from bart_detection_contrastive_learning import *
-import spacy
-from collections import Counter
 
 TQDM_DISABLE = False
 
-# ------------------------------------------------------------
-# Linguistic feature extractor
-# ------------------------------------------------------------
-
-# Load spaCy English model.
-nlp = spacy.load("en_core_web_sm")
-
 class BartWithClassifier(nn.Module):
-    def __init__(self, num_labels=26, dropout=0.2, pooling="mean", classifier_hidden_size=1024, linguistic_feature_size=6, use_linguistic_features=False):
+    def __init__(self, num_labels=26, dropout=0.2, pooling="mean", classifier_hidden_size=1024):
         super(BartWithClassifier, self).__init__()
 
         self.bart = BartModel.from_pretrained("facebook/bart-large", local_files_only=True)
@@ -48,32 +39,16 @@ class BartWithClassifier(nn.Module):
         # Final linear layer: classifier_hidden_size -> 26
         # ------------------------------------------------------------
 
-        self.use_linguistic_features = use_linguistic_features
-
         hidden_size = self.bart.config.hidden_size
 
-        if use_linguistic_features:
-
-            self.linguistic_projection = nn.Sequential(
-                nn.Linear(linguistic_feature_size, 32),
-                nn.GELU(),
-                nn.Dropout(dropout)
-            )
-
-            classifier_input_size = hidden_size + 32
-
-        else:
-
-            classifier_input_size = hidden_size
-
         self.classifier = nn.Sequential(
-            nn.Linear(classifier_input_size, classifier_hidden_size),
+            nn.Linear(hidden_size, classifier_hidden_size),
             nn.GELU(),
             nn.Dropout(dropout),
             nn.Linear(classifier_hidden_size, num_labels)
         )
 
-    def forward(self, input_ids, attention_mask=None, linguistic_features=None):
+    def forward(self, input_ids, attention_mask=None):
 
         # Get the contextualized representation of every token.
         # Use the BartModel to obtain the last hidden state
@@ -166,34 +141,6 @@ class BartWithClassifier(nn.Module):
             )
 
         # ------------------------------------------------------------
-        # Optional linguistic features
-        # ------------------------------------------------------------
-
-        if self.use_linguistic_features:
-
-            # Make sure the linguistic features have the same dtype
-            # as the BART representation.
-            linguistic_features = linguistic_features.to(
-                dtype=pooled_output.dtype
-            )
-
-            linguistic_features = self.linguistic_projection(
-                linguistic_features
-            )
-
-            # ------------------------------------------------------------
-            # Combine BART representation with linguistic features
-            # ------------------------------------------------------------
-
-            pooled_output = torch.cat(
-                [
-                    pooled_output,
-                    linguistic_features
-                ],
-                dim=1
-            )
-
-        # ------------------------------------------------------------
         # Classification head
         # ------------------------------------------------------------
 
@@ -201,212 +148,6 @@ class BartWithClassifier(nn.Module):
         logits = self.classifier(pooled_output)
 
         return logits
-
-def calculate_linguistic_features(sentence1, sentence2):
-    """
-    Calculate explicit linguistic features for a pair of sentences.
-
-    Returns:
-        numpy array with 6 features:
-
-        0. lexical overlap
-        1. token difference
-        2. length difference
-        3. POS similarity
-        4. NER overlap
-        5. dependency relation similarity
-    """
-
-    # ------------------------------------------------------------
-    # Parse both sentences with spaCy
-    # ------------------------------------------------------------
-
-    doc1 = nlp(sentence1)
-    doc2 = nlp(sentence2)
-
-    # ------------------------------------------------------------
-    # 1. Lexical overlap
-    # ------------------------------------------------------------
-
-    # Use lowercase alphabetic tokens.
-    tokens1 = [
-        token.text.lower()
-        for token in doc1
-        if token.is_alpha
-    ]
-
-    tokens2 = [
-        token.text.lower()
-        for token in doc2
-        if token.is_alpha
-    ]
-
-    set1 = set(tokens1)
-    set2 = set(tokens2)
-
-    union = set1 | set2
-
-    if len(union) == 0:
-        lexical_overlap = 0.0
-    else:
-        lexical_overlap = len(set1 & set2) / len(union)
-
-    # ------------------------------------------------------------
-    # 2. Token difference
-    # ------------------------------------------------------------
-
-    # Number of tokens that are not shared between the two
-    # sentences.
-    #
-    # We normalize by the larger sentence length so that the
-    # resulting feature is approximately between 0 and 1.
-    max_length = max(len(tokens1), len(tokens2), 1)
-
-    token_difference = (
-        len(set1.symmetric_difference(set2))
-        / max_length
-    )
-
-    token_difference = min(token_difference, 1.0)
-
-    # ------------------------------------------------------------
-    # 3. Length difference
-    # ------------------------------------------------------------
-
-    length_difference = (
-        abs(len(tokens1) - len(tokens2))
-        / max(len(tokens1), len(tokens2), 1)
-    )
-
-    # ------------------------------------------------------------
-    # 4. POS similarity
-    # ------------------------------------------------------------
-
-    pos1 = [
-        token.pos_
-        for token in doc1
-        if token.is_alpha
-    ]
-
-    pos2 = [
-        token.pos_
-        for token in doc2
-        if token.is_alpha
-    ]
-
-    # Compare POS tag distributions using multiset intersection.
-    pos_counter1 = Counter(pos1)
-    pos_counter2 = Counter(pos2)
-
-    all_pos = set(pos_counter1) | set(pos_counter2)
-
-    if len(all_pos) == 0:
-        pos_similarity = 0.0
-    else:
-        intersection = sum(
-            min(pos_counter1[pos], pos_counter2[pos])
-            for pos in all_pos
-        )
-
-        total = sum(
-            max(pos_counter1[pos], pos_counter2[pos])
-            for pos in all_pos
-        )
-
-        pos_similarity = intersection / max(total, 1)
-
-    # ------------------------------------------------------------
-    # 5. Named Entity overlap
-    # ------------------------------------------------------------
-
-    entities1 = set(
-        (ent.text.lower(), ent.label_)
-        for ent in doc1.ents
-    )
-
-    entities2 = set(
-        (ent.text.lower(), ent.label_)
-        for ent in doc2.ents
-    )
-
-    entity_union = entities1 | entities2
-
-    if len(entity_union) == 0:
-        # Neither sentence contains an entity.
-        #
-        # They therefore do not disagree on named entities.
-        # We give this feature a value of 1.
-        ner_overlap = 1.0
-    else:
-        ner_overlap = (
-            len(entities1 & entities2)
-            / len(entity_union)
-        )
-
-    # ------------------------------------------------------------
-    # 6. Dependency relation similarity
-    # ------------------------------------------------------------
-
-    dependencies1 = [
-        token.dep_
-        for token in doc1
-        if token.is_alpha
-    ]
-
-    dependencies2 = [
-        token.dep_
-        for token in doc2
-        if token.is_alpha
-    ]
-
-    dep_counter1 = Counter(dependencies1)
-    dep_counter2 = Counter(dependencies2)
-
-    all_dependencies = (
-        set(dep_counter1) | set(dep_counter2)
-    )
-
-    if len(all_dependencies) == 0:
-        dependency_similarity = 0.0
-    else:
-
-        intersection = sum(
-            min(
-                dep_counter1[dep],
-                dep_counter2[dep]
-            )
-            for dep in all_dependencies
-        )
-
-        total = sum(
-            max(
-                dep_counter1[dep],
-                dep_counter2[dep]
-            )
-            for dep in all_dependencies
-        )
-
-        dependency_similarity = (
-            intersection / max(total, 1)
-        )
-
-    # ------------------------------------------------------------
-    # Return feature vector
-    # ------------------------------------------------------------
-
-    features = np.array(
-        [
-            lexical_overlap,
-            token_difference,
-            length_difference,
-            pos_similarity,
-            ner_overlap,
-            dependency_similarity
-        ],
-        dtype=np.float32
-    )
-
-    return features
 
 def calculate_pos_weights(dataset):
     """
@@ -450,7 +191,7 @@ def calculate_pos_weights(dataset):
 
     return pos_weights
 
-def find_optimal_thresholds(model, train_data, device, num_labels=26, use_linguistic_features=False):
+def find_optimal_thresholds(model, train_data, device, num_labels=26):
     """
     Find one prediction threshold for each class using the train set.
 
@@ -473,36 +214,16 @@ def find_optimal_thresholds(model, train_data, device, num_labels=26, use_lingui
 
         for batch in train_data:
 
-            if use_linguistic_features:
-
-                input_ids, attention_mask, linguistic_features, labels = batch
-
-            else:
-
-                input_ids, attention_mask, labels = batch
+            input_ids, attention_mask, labels = batch
 
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
 
-            if use_linguistic_features:
-
-                linguistic_features = linguistic_features.to(device)
-
             # Model outputs raw logits.
-            if use_linguistic_features:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask,
-                    linguistic_features=linguistic_features
-                )
-
-            else:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask
-                )
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
 
             # Convert logits to probabilities.
             probs = torch.sigmoid(outputs)
@@ -633,7 +354,7 @@ def create_binary_labels(dataset):
 
     return np.array(labels, dtype=np.int64)
 
-def transform_data(dataset, max_length=512, use_linguistic_features=False):
+def transform_data(dataset, max_length=512):
     """
     dataset: pd.DataFrame
 
@@ -695,41 +416,6 @@ def transform_data(dataset, max_length=512, use_linguistic_features=False):
     # Attention mask indicates which tokens are real tokens (1) and which correspond to padding (0).
     attention_mask = encoding["attention_mask"]
 
-    # ------------------------------------------------------------
-    # Linguistic features
-    # ------------------------------------------------------------
-
-    linguistic_features = None
-
-    if use_linguistic_features:
-
-        print("Calculating linguistic features...")
-
-        linguistic_features = []
-
-        for s1, s2 in tqdm(
-            zip(sentence1, sentence2),
-            total=len(sentence1),
-            desc="Linguistic features"
-        ):
-
-            features = calculate_linguistic_features(
-                s1,
-                s2
-            )
-
-            linguistic_features.append(features)
-
-        linguistic_features = torch.tensor(
-            np.array(linguistic_features),
-            dtype=torch.float
-        )
-
-        print(
-            "Linguistic feature shape:",
-            linguistic_features.shape
-        )
-
     # Handle cases with and without labels
     # Handle both training/validation datasets (with labels) and test datasets (without labels).
     if "paraphrase_type_ids" in dataset.columns:
@@ -741,41 +427,13 @@ def transform_data(dataset, max_length=512, use_linguistic_features=False):
         labels = torch.tensor(labels, dtype=torch.float)
 
         # Combine inputs and labels into one dataset object.
-        if use_linguistic_features:
-
-            tensor_dataset = TensorDataset(
-                input_ids,
-                attention_mask,
-                linguistic_features,
-                labels
-            )
-
-        else:
-
-            tensor_dataset = TensorDataset(
-                input_ids,
-                attention_mask,
-                labels
-            )
+        tensor_dataset = TensorDataset(input_ids, attention_mask, labels)
 
     else:
 
         # Test dataset has no ground-truth labels.
         # Store only model inputs.
-        if use_linguistic_features:
-
-            tensor_dataset = TensorDataset(
-                input_ids,
-                attention_mask,
-                linguistic_features
-            )
-
-        else:
-
-            tensor_dataset = TensorDataset(
-                input_ids,
-                attention_mask
-            )
+        tensor_dataset = TensorDataset(input_ids, attention_mask)
 
     # Create the DataLoader that provides batches during training, validation, or inference.
     loader = DataLoader(tensor_dataset, batch_size=batch_size, shuffle=shuffle) 
@@ -783,7 +441,7 @@ def transform_data(dataset, max_length=512, use_linguistic_features=False):
     # Return the prepared DataLoader.
     return loader
 
-def train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_features=False):
+def train_model(model, train_data, dev_data, device, pos_weight):
     """
     Train the model with early stopping based on development Macro MCC.
 
@@ -848,23 +506,12 @@ def train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_
         for batch in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", disable=TQDM_DISABLE):
 
             # Unpack the batch into input tensors and target labels.            
-            if use_linguistic_features:
-
-                input_ids, attention_mask, linguistic_features, labels = batch
-
-            else:
-
-                input_ids, attention_mask, labels = batch
-
+            input_ids, attention_mask, labels = batch
 
             # Move all tensors from CPU to the selected device (GPU or CPU).
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
             labels = labels.to(device)
-
-            if use_linguistic_features:
-
-                linguistic_features = linguistic_features.to(device)
 
             # Clear previously accumulated gradients.
             # PyTorch accumulates gradients by default, so this step is required
@@ -873,20 +520,10 @@ def train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_
 
             # Perform a forward pass through the BART model.
             # The model returns one raw logit for each of the 26 paraphrase types.
-            if use_linguistic_features:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask,
-                    linguistic_features=linguistic_features
-                )
-
-            else:
-
-                outputs = model(
+            outputs = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask
-                )
+            )
 
             # Compute Binary Cross Entropy loss directly from the raw logits
             # and the ground-truth binary label vectors.
@@ -917,20 +554,19 @@ def train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_
 
         # Evaluate model performance on the training dataset.
         # This provides an indication of how well the model has learned the training examples.
-        train_acc, train_mcc = evaluate_model(model, train_data, device, use_linguistic_features=use_linguistic_features)
+        train_acc, train_mcc = evaluate_model(model, train_data, device)
 
         # Calculate the thresholds
         optimal_thresholds = find_optimal_thresholds(
             model,
             train_data,
             device,
-            num_labels=26,
-            use_linguistic_features=use_linguistic_features
+            num_labels=26
         )
 
         # Evaluate model performance on the validation (development) dataset.
         # The dev accuracy is useful for monitoring generalization and detecting overfitting during training.
-        dev_acc, dev_mcc = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds, use_linguistic_features=use_linguistic_features)
+        dev_acc, dev_mcc = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds)
 
         # Display training statistics after each epoch.
         print(
@@ -1002,7 +638,7 @@ def train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_
     # or used to generate predictions on the test dataset.
     return model
 
-def test_model(model, test_data, test_ids, device, thresholds, use_linguistic_features=False):
+def test_model(model, test_data, test_ids, device, thresholds):
     """
     Test the model. Predict the paraphrase types for the given sentences and return the results in form of
     a Pandas dataframe with the columns 'id' and 'Predicted_Paraphrase_Types'.
@@ -1032,38 +668,18 @@ def test_model(model, test_data, test_ids, device, thresholds, use_linguistic_fe
             
             # Each batch from the test set contains only the model inputs.
             # Unlike the training set, no labels are available.
-            if use_linguistic_features:
-
-                input_ids, attention_mask, linguistic_features = batch
-
-            else:
-
-                input_ids, attention_mask = batch
+            input_ids, attention_mask = batch
 
             # Move the input tensors to the selected device (GPU or CPU).
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
 
-            if use_linguistic_features:
-
-                linguistic_features = linguistic_features.to(device)
-
             # Perform a forward pass through the trained model.
             # The model returns a raw logit for each of the 26 paraphrase types.
-            if use_linguistic_features:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask,
-                    linguistic_features=linguistic_features
-                )
-
-            else:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask
-                )
+            outputs = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask
+            )
 
             # Convert predicted probabilities into binary predictions.
             # Apply the class-specific optimized thresholds:
@@ -1104,7 +720,7 @@ def test_model(model, test_data, test_ids, device, thresholds, use_linguistic_fe
     # Return the DataFrame so it can be saved as a CSV file
     return df
 
-def evaluate_model(model, test_data, device, thresholds=None, use_linguistic_features=False):
+def evaluate_model(model, test_data, device, thresholds=None):
     """
     This function measures the accuracy of our model's prediction on a given train/validation set
     We measure how many of the 26 paraphrase types the model has predicted correctly for each data point..
@@ -1115,37 +731,11 @@ def evaluate_model(model, test_data, device, thresholds=None, use_linguistic_fea
 
     with torch.no_grad():
         for batch in test_data:
-
-            if use_linguistic_features:
-
-                input_ids, attention_mask, linguistic_features, labels = batch
-
-            else:
-
-                input_ids, attention_mask, labels = batch
-
+            input_ids, attention_mask, labels = batch
             input_ids = input_ids.to(device)
             attention_mask = attention_mask.to(device)
 
-            if use_linguistic_features:
-
-                linguistic_features = linguistic_features.to(device)
-
-            if use_linguistic_features:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask,
-                    linguistic_features=linguistic_features
-                )
-
-            else:
-
-                outputs = model(
-                    input_ids=input_ids,
-                    attention_mask=attention_mask
-                )
-
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask)
             probs = torch.sigmoid(outputs)
 
             # --------------------------------------------------
@@ -1240,12 +830,6 @@ def get_args():
     )
 
     parser.add_argument(
-        "--linguistic_features",
-        action="store_true",
-        help="Add explicit linguistic features to the BART representation"
-    )
-
-    parser.add_argument(
         "--classifier_hidden_size",
         type=int,
         default=1024,
@@ -1303,8 +887,7 @@ def finetune_paraphrase_detection(args):
     model = BartWithClassifier(
         dropout=args.dropout, 
         pooling=args.pooling,
-        classifier_hidden_size=args.classifier_hidden_size,
-        use_linguistic_features=args.linguistic_features
+        classifier_hidden_size=args.classifier_hidden_size
     )
     model.to(device)
 
@@ -1407,9 +990,9 @@ def finetune_paraphrase_detection(args):
     # Tokenize
     # ------------------------------------------------------------   
 
-    train_data = transform_data(train_dataset, use_linguistic_features=args.linguistic_features)
-    dev_data = transform_data(dev_dataset, use_linguistic_features=args.linguistic_features)
-    test_data = transform_data(test_dataset, use_linguistic_features=args.linguistic_features)
+    train_data = transform_data(train_dataset)
+    dev_data = transform_data(dev_dataset)
+    test_data = transform_data(test_dataset)
 
     print(f"Loaded {len(train_dataset)} training samples.")
 
@@ -1417,7 +1000,7 @@ def finetune_paraphrase_detection(args):
     # Train
     # ------------------------------------------------------------
 
-    model = train_model(model, train_data, dev_data, device, pos_weight, use_linguistic_features=args.linguistic_features)
+    model = train_model(model, train_data, dev_data, device, pos_weight)
 
     print("Training finished.")
 
@@ -1429,15 +1012,14 @@ def finetune_paraphrase_detection(args):
         model,
         train_data,
         device,
-        num_labels=26,
-        use_linguistic_features=args.linguistic_features
+        num_labels=26
     )
 
     # ------------------------------------------------------------
     # Evaluate DEV using optimized thresholds obtained from Train set
     # ------------------------------------------------------------
 
-    accuracy, matthews_corr = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds, use_linguistic_features=args.linguistic_features)
+    accuracy, matthews_corr = evaluate_model(model, dev_data, device, thresholds=optimal_thresholds)
     print(f"The accuracy of the model is: {accuracy:.3f}")
     print(f"Matthews Correlation Coefficient of the model is: {matthews_corr:.3f}")
 
@@ -1451,14 +1033,13 @@ def finetune_paraphrase_detection(args):
         ignore_index=True
     )
 
-    combined_train_dev_data = transform_data(combined_dataset, use_linguistic_features=args.linguistic_features)
+    combined_train_dev_data = transform_data(combined_dataset)
 
     optimal_thresholds = find_optimal_thresholds(
         model,
         combined_train_dev_data,
         device,
-        num_labels=26,
-        use_linguistic_features=args.linguistic_features
+        num_labels=26
     )
 
     # ------------------------------------------------------------
@@ -1466,7 +1047,7 @@ def finetune_paraphrase_detection(args):
     # ------------------------------------------------------------
 
     test_ids = test_dataset["id"]
-    test_results = test_model(model, test_data, test_ids, device, thresholds=optimal_thresholds, use_linguistic_features=args.linguistic_features)
+    test_results = test_model(model, test_data, test_ids, device, thresholds=optimal_thresholds)
     test_results.to_csv("predictions/bart/etpc-paraphrase-detection-test-output.csv", index=False)
 
 if __name__ == "__main__":
