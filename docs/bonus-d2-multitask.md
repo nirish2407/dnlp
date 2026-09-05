@@ -492,20 +492,24 @@ here — and it costs the router its ability to differentiate.
 | Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD | Load entropy (max 2.079) |
 |---|---:|---:|---:|---:|---:|
 | 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 | 2.077 |
-| 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 | not measured |
+| 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 | 2.032 |
 | 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 | 1.484 |
 
 Load entropy is the mean over all three tasks and all four MoE layers, taken
-from `analysis/diag/bonus_d2/routing_smoe.json` and `routing_smoe_noaux.json`.
-A routing report was not captured for the 0.001 checkpoint, so no entropy is
-quoted for it.
+from `routing_smoe.json`, `routing_smoe_aux001.json` and `routing_smoe_noaux.json`
+under `analysis/diag/bonus_d2/`. The accuracy column spans 0.0008 — well inside
+the metric's resolution — while the entropy column moves monotonically across
+almost the whole available range, from 1.484 to the uniform ceiling of 2.079.
 
 At the default weight the load is uniform to three decimals in every layer and
 masking an expert out *improves* the development mean in five of eight cases:
 the experts are interchangeable, so the model is dense BERT with extra
 parameters and extra gradient noise. Remove the term and the router genuinely
 specialises — entropy 1.484, several experts receiving no tokens at all — and
-every expert masking then costs accuracy (0.0006 to 0.0075).
+seven of the eight maskings then cost accuracy (0.0006 to 0.0075), the eighth
+being neutral at −0.00002. The intermediate weight behaves intermediately: at
+0.001 the entropy is 2.032 and only one masking of eight helps, so the experts
+are already load-bearing well before the load becomes uniform.
 
 What the specialised router separates is interpretable. Jensen-Shannon
 divergence between task routing distributions in the top two MoE layers:
@@ -519,8 +523,10 @@ divergence between task routing distributions in the top two MoE layers:
 The router does not separate the three tasks. It separates **single-sentence
 input from sentence-pair input**: QQP and STS share the
 `[CLS] a [SEP] b [SEP]` encoding and route almost identically, while SST goes
-elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
-0.004, indistinguishable from noise.
+elsewhere. Under the 0.01 balancing loss the same divergences collapse to 0.001
+to 0.004, indistinguishable from noise; at 0.001 they sit in between, reaching
+0.035 for SST vs QQP in layer 11, so the input-format split survives a light
+balancing term and is destroyed only by the full one.
 
 The mechanism therefore responds cleanly and monotonically to the balancing
 weight, while the development mean does not respond at all. That contrast is

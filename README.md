@@ -1446,23 +1446,32 @@ monotone and reproducible:
 ```mermaid
 xychart-beta
     title "Mean router load entropy by balancing weight (uniform ceiling 2.079)"
-    x-axis ["weight 0", "weight 0.01"]
+    x-axis ["weight 0", "weight 0.001", "weight 0.01"]
     y-axis "Mean load entropy" 1.4 --> 2.1
-    bar [1.484, 2.077]
+    bar [1.484, 2.032, 2.077]
 ```
 
-Each bar is the mean over all three tasks and all four MoE layers, from
-`analysis/diag/bonus_d2/routing_smoe_noaux.json` and `routing_smoe.json`. The
-balancing loss cleanly controls how much the router differentiates: from strong
-specialisation with dead experts at weight 0, to a load that is uniform to
-three decimals at the Switch Transformer default. The contrast between this
-plot and the one above is the summary of the bonus task — **the intervention
-has a large, reproducible effect on the mechanism and no resolvable effect on
-the metric.**
+Each bar is the mean over all three tasks and all four MoE layers, taken from
+the three tracked routing reports in `analysis/diag/bonus_d2/`. The balancing
+loss cleanly and monotonically controls how much the router differentiates:
+strong specialisation with dead experts at weight 0, mild differentiation at
+0.001, and a load uniform to three decimals at the Switch Transformer default.
 
-The 0.001 setting is reported in the accuracy table above; its routing report
-was not captured, so it is deliberately absent from this plot rather than
-interpolated.
+The same ordering shows up in two independent measurements, which is what makes
+it a mechanism rather than an artefact of one statistic:
+
+| Balancing weight | Mean load entropy | SST vs QQP divergence (layer 11) | Maskings that *help* |
+|---|---:|---:|---:|
+| None (0) | 1.484 | 0.038 | 1 of 8 |
+| Light (0.001) | 2.032 | 0.035 | 1 of 8 |
+| Switch default (0.01) | 2.077 | 0.004 | 5 of 8 |
+
+At the Switch default the experts have become interchangeable, so removing one
+*improves* the score more often than not. Below it they are load-bearing.
+
+The contrast between this plot and the per-seed plot above is the summary of the
+bonus task — **the intervention has a large, reproducible effect on the
+mechanism and no resolvable effect on the metric.**
 
 ## 6.8) Analysis
 

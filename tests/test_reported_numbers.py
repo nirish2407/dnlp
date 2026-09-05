@@ -7,6 +7,7 @@ precision the table is written to.
 """
 
 import json
+import math
 import os
 import re
 import statistics
@@ -252,17 +253,72 @@ class BonusD2ResultsTest(ReportedNumbersTest):
                 self.assert_cell(row, 1, diag["bert.bert_layers.10.moe"][key], label)
                 self.assert_cell(row, 2, diag["bert.bert_layers.11.moe"][key], label)
 
-    def test_expert_masking_costs_accuracy_without_the_balancing_loss(self):
-        """Without balancing, every expert is load-bearing; with it, they are not."""
-        without = load_json("bonus_d2", "routing_smoe_noaux.json")["expert_ablation"]
-        with_loss = load_json("bonus_d2", "routing_smoe.json")["expert_ablation"]
-        self.assertEqual(len(without), 8)
-        self.assertEqual(len(with_loss), 8)
-        helped = sum(1 for entry in with_loss if entry["mean_drop"] < 0)
+    # Balancing weight -> the routing report that measures it.
+    ROUTING_REPORTS = {
+        0.0: "routing_smoe_noaux.json",
+        0.001: "routing_smoe_aux001.json",
+        0.01: "routing_smoe.json",
+    }
+    # Balancing weight -> its row label in the mechanism table.
+    ROUTING_ROWS = {
+        0.0: "None (0)",
+        0.001: "Light (0.001)",
+        0.01: "Switch default (0.01)",
+    }
+
+    def test_expert_masking_table(self):
+        """The 'maskings that help' column must match the ablation reports."""
+        readme = read_markdown("README.md")
+        expected = {0.0: 1, 0.001: 1, 0.01: 5}
+        for weight, filename in self.ROUTING_REPORTS.items():
+            with self.subTest(weight=weight):
+                ablation = load_json("bonus_d2", filename)["expert_ablation"]
+                self.assertEqual(len(ablation), 8, "eight experts expected")
+                helped = sum(1 for entry in ablation if entry["mean_drop"] < 0)
+                self.assertEqual(
+                    helped, expected[weight],
+                    f"README quotes {expected[weight]} of 8 helpful maskings at "
+                    f"balancing weight {weight}",
+                )
+                row = find_row(readme, self.ROUTING_ROWS[weight])
+                self.assertEqual(row[3], f"{helped} of 8")
+
+    def test_balancing_weight_summary_table(self):
+        """Entropy and divergence columns must come from the tracked reports."""
+        readme = read_markdown("README.md")
+        for weight, filename in self.ROUTING_REPORTS.items():
+            with self.subTest(weight=weight):
+                diag = load_json("bonus_d2", filename)
+                row = find_row(readme, self.ROUTING_ROWS[weight])
+                entropy = statistics.mean(
+                    layer["load_entropy"]
+                    for task in diag["routing"].values()
+                    for layer in task.values()
+                )
+                self.assert_cell(row, 1, entropy, f"weight {weight} entropy")
+                self.assert_cell(
+                    row, 2,
+                    diag["routing_divergence"]["bert.bert_layers.11.moe"]["sst__qqp"],
+                    f"weight {weight} divergence",
+                )
+
+    def test_load_entropy_is_monotone_in_the_balancing_weight(self):
+        """The reported mechanism is a monotone response, so assert it directly."""
+        entropies = []
+        for weight in sorted(self.ROUTING_REPORTS):
+            diag = load_json("bonus_d2", self.ROUTING_REPORTS[weight])
+            entropies.append(
+                statistics.mean(
+                    layer["load_entropy"]
+                    for task in diag["routing"].values()
+                    for layer in task.values()
+                )
+            )
         self.assertEqual(
-            helped, 5,
-            "README claims masking an expert improves the score in five of eight cases",
+            entropies, sorted(entropies),
+            "README claims load entropy rises monotonically with the balancing weight",
         )
+        self.assertLess(entropies[-1], math.log(8) + 1e-9, "ln(8) is the uniform ceiling")
 
 
 if __name__ == "__main__":
