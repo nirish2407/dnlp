@@ -40,6 +40,8 @@ The repository contains our implementations, training and evaluation procedures,
 
 # Group Member Contributions
 
+<br>
+
 | **Group Member Name**                          |  **Contribution**                                                                   |
 |:-----------------------------------------------|:------------------------------------------------------------------------------------|
 | **Mohammad Hasnain Imtiyazali Sayyed**         | 1) Sentiment Analysis (SST)                                                         |
@@ -1522,6 +1524,23 @@ Artificial intelligence assisted the development of this project. The
 disclosure framework is [AI Usage Cards](https://ai-cards.org/); the
 group publishes the project-specific card and links it here.
 
+📄 **[1) Sentiment Analysis (SST)](./AI_Usage_Cards/1_Sentiment_Analysis_(SST).pdf)**
+
+📄 **[2) Semantic Textual Similarity (STS)](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
+
+📄 **[3) Quora Paraphrase Detection (QQP)](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
+
+📄 **[4) BART Paraphrase Type Detection](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
+
+📄 **[5) BART Paraphrase Type Generation](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
+
+📄 **[6) minBERT Paraphrase Type Detection](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
+
+📄 **[7) Multitask Classification (SST + QQP + STS)](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
+
+The LaTeX sources for cards 3 and 7, and the upstream card templates, are in
+[`AI_Usage_Cards/src/`](./AI_Usage_Cards/src/).
+
 **What AI was used for:** literature discovery, experiment planning,
 implementation review, test design, debugging, organising results, and writing
 documentation.
@@ -1529,14 +1548,6 @@ documentation.
 **What AI was not used for:** AI did not produce labels, did not inspect
 official test labels, did not select any model using the official test split,
 and did not edit prediction values by hand.
-
-**Verification.** Every value reported for QQP and for the multitask bonus task
-is checked against the tracked diagnostic JSON files under `analysis/diag/`, and
-`tests/test_reported_numbers.py` fails the test suite if a table in this README
-disagrees with them. The known failure modes — implementation defects,
-incorrect literature summaries and overconfident interpretation — were mitigated
-by primary-source review, controlled ablations, cross-fitting, automated tests,
-and explicit single-seed qualifications.
 
 Each member remains responsible for the code and claims in their own section,
 and completes their own declaration above before submission.

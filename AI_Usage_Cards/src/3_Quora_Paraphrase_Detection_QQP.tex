@@ -1,0 +1,115 @@
+% AI Usage Card - 3) Quora Paraphrase Detection (QQP)
+% Compile with pdfLaTeX. Rename the output to
+%   3_Quora_Paraphrase_Detection_(QQP).pdf
+% and place it in AI_Usage_Cards/ so the README link resolves.
+\documentclass[a4paper,10pt]{article}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{ai-usage-card-v1}
+\pagestyle{empty}
+
+\begin{document}
+\begin{aiusagecard}{Quora Paraphrase Detection (QQP)}
+
+\aicRow{Correspondence(s)}{Mahmoud Abdellahi}
+\aicRow{Contact(s)}{moh.mah.fatah@gmail.com}
+\aicRow{Affiliation(s)}{University of G\"ottingen}
+\aicRow{Project Name}{DNLP SS26 Final Project}
+\aicRow{Key Application(s)}{Paraphrase detection on Quora Question Pairs with a
+  minBERT cross-encoder, relational and adversarial data augmentation, and a
+  cross-fitted checkpoint ensemble}
+\aicRow{Model(s)}{ChatGPT \quad Claude}
+\aicRow{Date(s) Used}{2026/08/29 -- 2026/09/05 \quad 2026/08/29 -- 2026/09/05}
+\aicRow{Version(s)}{GPT-5.6 Sol \quad Opus 5}
+\aicRule
+
+\aicSection{Ideation}{ChatGPT, Claude}
+\aicRow{Generating ideas, outlines, and workflows}{Yes}
+\aicRow{Improving existing ideas}{Yes}
+\aicRow{Finding gaps or compare aspects of ideas}{Yes}
+\aicRule
+
+\aicSection{Literature Review}{ChatGPT, Claude}
+\aicRow{Finding literature}{Yes}
+\aicRow{Finding examples from known literature}{Yes}
+\aicRow{Adding additional literature for existing statements and facts}{Yes}
+\aicRow{Comparing literature}{Yes}
+\aicRule
+
+\aicSection{Methodology}{ChatGPT, Claude}
+\aicRow{Proposing new solutions to problems}{Yes}
+\aicRow{Finding iterative optimizations}{Yes}
+\aicRow{Comparing related solutions}{Yes}
+\aicRule
+
+\aicSection{Experiments}{ChatGPT, Claude}
+\aicRow{Designing new experiments}{Yes}
+\aicRow{Editing existing experiments}{Yes}
+\aicRow{Finding, comparing, and aggregating results}{Yes}
+\aicRule
+
+\aicSection{Writing}{ChatGPT, Claude}
+\aicRow{Generating new text based on instructions}{Yes}
+\aicRow{Assisting in improving own content}{Yes}
+\aicRow{Paraphrasing related work}{Yes}
+\aicRow{Putting other works in perspective}{Yes}
+\aicRule
+
+\aicSection{Presentation}{ChatGPT, Claude}
+\aicRow{Generating new artifacts}{Yes}
+\aicRow{Improving the aesthetics of artifacts}{Yes}
+\aicRow{Finding relations between own or related artifacts}{Yes}
+\aicRule
+
+\aicSection{Coding}{ChatGPT, Claude}
+\aicRow{Generating new code based on descriptions or existing code}{Yes}
+\aicRow{Refactoring and optimizing existing code}{Yes}
+\aicRow{Comparing aspects of existing code}{Yes}
+\aicRule
+
+\aicSection{Data}{ChatGPT, Claude}
+\aicRow{Suggesting new sources for data collection}{Yes}
+\aicRow{Cleaning, normalizing, or standardizing data}{Yes}
+\aicRow{Finding relations between data and collection methods}{No}
+\aicRule
+
+\aicSection{Ethics}{ChatGPT, Claude}
+\aicRow{What are the implications of using AI for this project?}{%
+  AI assistance shortened the path from a published method to a working,
+  measured experiment: it helped locate the relevant literature (R-Drop, PAWS,
+  few-sample BERT fine-tuning), draft the training and diagnostic code, and
+  write up the results. The risks are that a model states a method or a number
+  confidently and wrongly, and that fluent prose hides a weak result. Both
+  risks are answered by measurement rather than by trust: every claim in the
+  QQP report is tied to a tracked diagnostic file, and the experimental design,
+  the choice of controls, and the interpretation of the outcomes remain my
+  own.}
+\aicRow{What steps are we taking to mitigate errors of AI for this project?}{%
+  Every suggestion was executed and measured before it was believed. Each
+  improvement changes exactly one thing against a seed-matched control, so no
+  reported gain rests on an AI-generated claim about what should work. The
+  ensemble is cross-fitted over five folds, so the selection is never scored on
+  the examples that chose it, and its gain is reported with a paired bootstrap
+  interval. Reported numbers are recomputed from JSON diagnostics by
+  \texttt{tests/test\_reported\_numbers.py}, which fails the test suite if a
+  table disagrees with its source; this check has already caught incorrect
+  figures in an earlier draft of this project's own report. Results that did
+  not survive their controls, such as the transitive-closure augmentation, are
+  reported as negative results rather than removed.}
+\aicRow{What steps are we taking to minimize the chance of harm or
+  inappropriate use of AI for this project?}{%
+  AI was used only as an assistant on this research task. It did not produce or
+  alter any label, did not inspect the official test labels, was never used to
+  select a model on the test split, and did not edit prediction values by hand.
+  The PAWS loader rejects any path containing \texttt{dev}, \texttt{validation}
+  or \texttt{test}, so no evaluation split can enter training. No personal data
+  was processed beyond the public course datasets, and no decision about any
+  individual was made or supported by a model. This card discloses the use.}
+\aicRow{The corresponding authors verify and agree with the modifications or
+  generations of their used AI-generated content}{%
+  Yes. All AI-assisted content in the QQP task has been reviewed, executed and
+  verified against the tracked diagnostics before being reported.}
+
+\end{aiusagecard}
+\end{document}
