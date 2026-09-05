@@ -12,7 +12,7 @@ ChatGPT and the second to Claude.
 - **Correspondence(s)**  
   Mahmoud Abdellahi
 - **Contact(s)**  
-  moh.mah.fatah@gmail.com
+  mahmoud.abdellahi@stud.uni-goettingen.de
 - **Affiliation(s)**  
   University of Göttingen
 - **Project Name**  
@@ -28,49 +28,49 @@ ChatGPT and the second to Claude.
 
 ### Ideation
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Generating ideas, outlines, and workflows**  
-  Yes
+  No
 - **Improving existing ideas**  
-  Yes
+  No
 - **Finding gaps or compare aspects of ideas**  
-  Yes
+  No
 
 ### Literature Review
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Finding literature**  
-  Yes
+  No
 - **Finding examples from known literature**  
-  Yes
+  No
 - **Adding additional literature for existing statements and facts**  
-  Yes
+  No
 - **Comparing literature**  
-  Yes
+  No
 
 ### Methodology
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Proposing new solutions to problems**  
-  Yes
+  No
 - **Finding iterative optimizations**  
-  Yes
+  No
 - **Comparing related solutions**  
-  Yes
+  No
 
 ### Experiments
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Designing new experiments**  
-  Yes
+  No
 - **Editing existing experiments**  
-  Yes
+  No
 - **Finding, comparing, and aggregating results**  
-  Yes
+  No
 
 ### Writing
 
@@ -83,7 +83,7 @@ _Models used: ChatGPT, Claude_
 - **Paraphrasing related work**  
   Yes
 - **Putting other works in perspective**  
-  Yes
+  No
 
 ### Presentation
 
@@ -94,7 +94,7 @@ _Models used: ChatGPT, Claude_
 - **Improving the aesthetics of artifacts**  
   Yes
 - **Finding relations between own or related artifacts**  
-  Yes
+  No
 
 ### Coding
 
@@ -109,12 +109,12 @@ _Models used: ChatGPT, Claude_
 
 ### Data
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Suggesting new sources for data collection**  
-  Yes
+  No
 - **Cleaning, normalizing, or standardizing data**  
-  Yes
+  No
 - **Finding relations between data and collection methods**  
   No
 
@@ -123,20 +123,20 @@ _Models used: ChatGPT, Claude_
 _Models used: ChatGPT, Claude_
 
 - **What are the implications of using AI for this project?**  
-  AI assistance shortened the path from a published method to a working, measured experiment: it helped locate the relevant literature (R-Drop, PAWS, few-sample BERT fine-tuning), draft the training and diagnostic code, and write up the results. The risks are that a model states a method or a number confidently and wrongly, and that fluent prose hides a weak result. Both risks are answered by measurement rather than by trust: every claim in the QQP report is tied to a tracked diagnostic file, and the experimental design, the choice of controls, and the interpretation of the outcomes remain my own.
+  AI was used in this task for two things only: assistance with writing code, and assistance with writing documentation. Used this way it speeds up implementation and produces a clearer report. The risks are that generated code can be subtly wrong and that fluent prose can make a weak result read as a strong one. The research decisions are therefore mine: which improvements to try, which controls each one needs, and what the measurements mean were not delegated to a model, and every claim in the QQP report is tied to a tracked diagnostic file rather than to a model's assertion.
 - **What steps are we taking to mitigate errors of AI for this project?**  
-  Every suggestion was executed and measured before it was believed. Each improvement changes exactly one thing against a seed-matched control, so no reported gain rests on an AI-generated claim about what should work. The ensemble is cross-fitted over five folds, so the selection is never scored on the examples that chose it, and its gain is reported with a paired bootstrap interval. Reported numbers are recomputed from JSON diagnostics by `tests/test_reported_numbers.py`, which fails the test suite if a table disagrees with its source; this check has already caught incorrect figures in an earlier draft of this project's own report. Results that did not survive their controls, such as the transitive-closure augmentation, are reported as negative results rather than removed.
+  AI-assisted code was executed and measured before it was believed, never accepted because it looked correct. Each improvement changes exactly one thing against a seed-matched control, so no reported gain rests on a generated claim about what ought to work. The ensemble is cross-fitted over five folds, so the selection is never scored on the examples that chose it, and its gain is reported with a paired bootstrap interval. Reported numbers are recomputed from the JSON diagnostics by `tests/test_reported_numbers.py`, which fails the test suite if a table disagrees with its source; this check has already caught incorrect figures in an earlier draft of this project's own report. Results that did not survive their controls, such as the transitive-closure augmentation, are reported as negative results rather than removed.
 - **What steps are we taking to minimize the chance of harm or inappropriate use of AI for this project?**  
   AI was used only as an assistant on this research task. It did not produce or alter any label, did not inspect the official test labels, was never used to select a model on the test split, and did not edit prediction values by hand. The PAWS loader rejects any path containing `dev`, `validation` or `test`, so no evaluation split can enter training. No personal data was processed beyond the public course datasets, and no decision about any individual was made or supported by a model. This card discloses the use.
 - **The corresponding authors verify and agree with the modifications or generations of their used AI-generated content**  
-  Yes. All AI-assisted content in the QQP task has been reviewed, executed and verified against the tracked diagnostics before being reported.
+  Yes. All AI-assisted code and documentation in the QQP task has been reviewed, executed and verified against the tracked diagnostics before being reported.
 
 ## 7) Multitask Classification (SST + QQP + STS)
 
 - **Correspondence(s)**  
   Mahmoud Abdellahi
 - **Contact(s)**  
-  moh.mah.fatah@gmail.com
+  mahmoud.abdellahi@stud.uni-goettingen.de
 - **Affiliation(s)**  
   University of Göttingen
 - **Project Name**  
@@ -152,49 +152,49 @@ _Models used: ChatGPT, Claude_
 
 ### Ideation
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Generating ideas, outlines, and workflows**  
-  Yes
+  No
 - **Improving existing ideas**  
-  Yes
+  No
 - **Finding gaps or compare aspects of ideas**  
-  Yes
+  No
 
 ### Literature Review
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Finding literature**  
-  Yes
+  No
 - **Finding examples from known literature**  
-  Yes
+  No
 - **Adding additional literature for existing statements and facts**  
-  Yes
+  No
 - **Comparing literature**  
-  Yes
+  No
 
 ### Methodology
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Proposing new solutions to problems**  
-  Yes
+  No
 - **Finding iterative optimizations**  
-  Yes
+  No
 - **Comparing related solutions**  
-  Yes
+  No
 
 ### Experiments
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Designing new experiments**  
-  Yes
+  No
 - **Editing existing experiments**  
-  Yes
+  No
 - **Finding, comparing, and aggregating results**  
-  Yes
+  No
 
 ### Writing
 
@@ -207,7 +207,7 @@ _Models used: ChatGPT, Claude_
 - **Paraphrasing related work**  
   Yes
 - **Putting other works in perspective**  
-  Yes
+  No
 
 ### Presentation
 
@@ -218,7 +218,7 @@ _Models used: ChatGPT, Claude_
 - **Improving the aesthetics of artifacts**  
   Yes
 - **Finding relations between own or related artifacts**  
-  Yes
+  No
 
 ### Coding
 
@@ -233,12 +233,12 @@ _Models used: ChatGPT, Claude_
 
 ### Data
 
-_Models used: ChatGPT, Claude_
+_Models used: Not used_
 
 - **Suggesting new sources for data collection**  
   No
 - **Cleaning, normalizing, or standardizing data**  
-  Yes
+  No
 - **Finding relations between data and collection methods**  
   No
 
@@ -247,11 +247,11 @@ _Models used: ChatGPT, Claude_
 _Models used: ChatGPT, Claude_
 
 - **What are the implications of using AI for this project?**  
-  This task reimplements pretraining-scale ideas – sparse upcycling, top-k token routing, Switch-style load balancing – at fine-tuning scale, where the published intuitions largely do not hold. AI assistance made that literature reachable and helped write the Mixture-of-Experts code and the routing diagnostics. The specific risk here is that a model narrates a plausible mechanism for a result that is really seed noise, and that a fluent write-up makes a negative result look like a positive one. The reported conclusion is therefore a negative one, held to three seeds, and the architectural choice is stated as a tie rather than a win.
+  AI was used in this task for two things only: assistance with writing code, and assistance with writing documentation. This task reimplements pretraining-scale ideas – sparse upcycling, top-k token routing, Switch-style load balancing – at fine-tuning scale, so the implementation is intricate and a generated detail can be wrong in a way that still runs. The matching risk in the write-up is that fluent prose narrates a convincing mechanism for what is really seed noise. The research decisions stay mine, the reported conclusion is a negative one held to three seeds, and the architectural choice is stated as a tie rather than a win.
 - **What steps are we taking to mitigate errors of AI for this project?**  
-  Every replicated configuration is run on three seeds, because three single-seed conclusions in this study reversed on replication; the report says so explicitly instead of quoting the seed that looked best. The sparse encoder is asserted to be an exact re-parameterisation of dense minBERT at step zero to within 1e-5 by the test suite, so an upcycling bug cannot pass silently. Claims about the mechanism rest on tracked routing diagnostics rather than on argument. Reported values are recomputed from those JSON files by `tests/test_reported_numbers.py`, which caught three router entropy figures in this task's own earlier draft that matched no measurement – including one for a setting that had never been run; the missing run was then executed rather than estimated.
+  Every replicated configuration is run on three seeds, because three single-seed conclusions in this study reversed on replication; the report says so instead of quoting the seed that looked best. The sparse encoder is asserted to be an exact re-parameterisation of dense minBERT at step zero to within 1e-5 by the test suite, so an upcycling error in generated code cannot pass silently. Claims about the routing mechanism rest on tracked diagnostics rather than on argument. Reported values are recomputed from those JSON files by `tests/test_reported_numbers.py`, which caught three router entropy figures in this task's own earlier draft that matched no measurement – including one for a setting that had never been run; the missing run was then executed rather than estimated.
 - **What steps are we taking to minimize the chance of harm or inappropriate use of AI for this project?**  
   AI was used only as an assistant on this research task. It did not produce or alter any label, did not inspect the official test labels, was never used to select a model on the test split, and did not edit prediction values by hand; every diagnostic report records `official_test_labels_used: false`. Only the public course datasets were processed, no personal data was involved, and no decision concerning any individual was made or supported by a model. This card discloses the use.
 - **The corresponding authors verify and agree with the modifications or generations of their used AI-generated content**  
-  Yes. All AI-assisted content in the multitask bonus task has been reviewed, executed and verified against the tracked diagnostics before being reported.
+  Yes. All AI-assisted code and documentation in the multitask bonus task has been reviewed, executed and verified against the tracked diagnostics before being reported.
 

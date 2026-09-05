@@ -1541,9 +1541,8 @@ group publishes the project-specific card and links it here.
 The LaTeX sources for cards 3 and 7, and the upstream card templates, are in
 [`AI_Usage_Cards/src/`](./AI_Usage_Cards/src/).
 
-**What AI was used for:** literature discovery, experiment planning,
-implementation review, test design, debugging, organising results, and writing
-documentation.
+**What AI was used for:** assistance with writing code and with writing
+documentation. Each card above records the categories for its own task.
 
 **What AI was not used for:** AI did not produce labels, did not inspect
 official test labels, did not select any model using the official test split,

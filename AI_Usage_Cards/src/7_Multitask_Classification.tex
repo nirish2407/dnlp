@@ -13,7 +13,7 @@
 \begin{aiusagecard}{Multitask Classification (SST + QQP + STS)}
 
 \aicRow{Correspondence(s)}{Mahmoud Abdellahi}
-\aicRow{Contact(s)}{moh.mah.fatah@gmail.com}
+\aicRow{Contact(s)}{mahmoud.abdellahi@stud.uni-goettingen.de}
 \aicRow{Affiliation(s)}{University of G\"ottingen}
 \aicRow{Project Name}{DNLP SS26 Final Project}
 \aicRow{Key Application(s)}{BONUS D.2: one shared minBERT encoder trained
@@ -25,42 +25,42 @@
 \aicRow{Version(s)}{GPT-5.6 Sol \quad Opus 5}
 \aicRule
 
-\aicSection{Ideation}{ChatGPT, Claude}
-\aicRow{Generating ideas, outlines, and workflows}{Yes}
-\aicRow{Improving existing ideas}{Yes}
-\aicRow{Finding gaps or compare aspects of ideas}{Yes}
+\aicSection{Ideation}{Not used}
+\aicRow{Generating ideas, outlines, and workflows}{No}
+\aicRow{Improving existing ideas}{No}
+\aicRow{Finding gaps or compare aspects of ideas}{No}
 \aicRule
 
-\aicSection{Literature Review}{ChatGPT, Claude}
-\aicRow{Finding literature}{Yes}
-\aicRow{Finding examples from known literature}{Yes}
-\aicRow{Adding additional literature for existing statements and facts}{Yes}
-\aicRow{Comparing literature}{Yes}
+\aicSection{Literature Review}{Not used}
+\aicRow{Finding literature}{No}
+\aicRow{Finding examples from known literature}{No}
+\aicRow{Adding additional literature for existing statements and facts}{No}
+\aicRow{Comparing literature}{No}
 \aicRule
 
-\aicSection{Methodology}{ChatGPT, Claude}
-\aicRow{Proposing new solutions to problems}{Yes}
-\aicRow{Finding iterative optimizations}{Yes}
-\aicRow{Comparing related solutions}{Yes}
+\aicSection{Methodology}{Not used}
+\aicRow{Proposing new solutions to problems}{No}
+\aicRow{Finding iterative optimizations}{No}
+\aicRow{Comparing related solutions}{No}
 \aicRule
 
-\aicSection{Experiments}{ChatGPT, Claude}
-\aicRow{Designing new experiments}{Yes}
-\aicRow{Editing existing experiments}{Yes}
-\aicRow{Finding, comparing, and aggregating results}{Yes}
+\aicSection{Experiments}{Not used}
+\aicRow{Designing new experiments}{No}
+\aicRow{Editing existing experiments}{No}
+\aicRow{Finding, comparing, and aggregating results}{No}
 \aicRule
 
 \aicSection{Writing}{ChatGPT, Claude}
 \aicRow{Generating new text based on instructions}{Yes}
 \aicRow{Assisting in improving own content}{Yes}
 \aicRow{Paraphrasing related work}{Yes}
-\aicRow{Putting other works in perspective}{Yes}
+\aicRow{Putting other works in perspective}{No}
 \aicRule
 
 \aicSection{Presentation}{ChatGPT, Claude}
 \aicRow{Generating new artifacts}{Yes}
 \aicRow{Improving the aesthetics of artifacts}{Yes}
-\aicRow{Finding relations between own or related artifacts}{Yes}
+\aicRow{Finding relations between own or related artifacts}{No}
 \aicRule
 
 \aicSection{Coding}{ChatGPT, Claude}
@@ -69,30 +69,30 @@
 \aicRow{Comparing aspects of existing code}{Yes}
 \aicRule
 
-\aicSection{Data}{ChatGPT, Claude}
+\aicSection{Data}{Not used}
 \aicRow{Suggesting new sources for data collection}{No}
-\aicRow{Cleaning, normalizing, or standardizing data}{Yes}
+\aicRow{Cleaning, normalizing, or standardizing data}{No}
 \aicRow{Finding relations between data and collection methods}{No}
 \aicRule
 
 \aicSection{Ethics}{ChatGPT, Claude}
 \aicRow{What are the implications of using AI for this project?}{%
-  This task reimplements pretraining-scale ideas -- sparse upcycling, top-k
-  token routing, Switch-style load balancing -- at fine-tuning scale, where the
-  published intuitions largely do not hold. AI assistance made that literature
-  reachable and helped write the Mixture-of-Experts code and the routing
-  diagnostics. The specific risk here is that a model narrates a plausible
-  mechanism for a result that is really seed noise, and that a fluent write-up
-  makes a negative result look like a positive one. The reported conclusion is
-  therefore a negative one, held to three seeds, and the architectural choice is
-  stated as a tie rather than a win.}
+  AI was used in this task for two things only: assistance with writing code,
+  and assistance with writing documentation. This task reimplements
+  pretraining-scale ideas -- sparse upcycling, top-k token routing,
+  Switch-style load balancing -- at fine-tuning scale, so the implementation is
+  intricate and a generated detail can be wrong in a way that still runs. The
+  matching risk in the write-up is that fluent prose narrates a convincing
+  mechanism for what is really seed noise. The research decisions stay mine,
+  the reported conclusion is a negative one held to three seeds, and the
+  architectural choice is stated as a tie rather than a win.}
 \aicRow{What steps are we taking to mitigate errors of AI for this project?}{%
   Every replicated configuration is run on three seeds, because three
   single-seed conclusions in this study reversed on replication; the report
-  says so explicitly instead of quoting the seed that looked best. The sparse
-  encoder is asserted to be an exact re-parameterisation of dense minBERT at
-  step zero to within 1e-5 by the test suite, so an upcycling bug cannot pass
-  silently. Claims about the mechanism rest on tracked routing diagnostics
+  says so instead of quoting the seed that looked best. The sparse encoder is
+  asserted to be an exact re-parameterisation of dense minBERT at step zero to
+  within 1e-5 by the test suite, so an upcycling error in generated code cannot
+  pass silently. Claims about the routing mechanism rest on tracked diagnostics
   rather than on argument. Reported values are recomputed from those JSON files
   by \texttt{tests/test\_reported\_numbers.py}, which caught three router
   entropy figures in this task's own earlier draft that matched no measurement
@@ -109,8 +109,9 @@
   individual was made or supported by a model. This card discloses the use.}
 \aicRow{The corresponding authors verify and agree with the modifications or
   generations of their used AI-generated content}{%
-  Yes. All AI-assisted content in the multitask bonus task has been reviewed,
-  executed and verified against the tracked diagnostics before being reported.}
+  Yes. All AI-assisted code and documentation in the multitask bonus task has
+  been reviewed, executed and verified against the tracked diagnostics before
+  being reported.}
 
 \end{aiusagecard}
 \end{document}
