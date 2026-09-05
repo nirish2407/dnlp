@@ -1538,9 +1538,6 @@ group publishes the project-specific card and links it here.
 
 📄 **[7) Multitask Classification (SST + QQP + STS)](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
 
-The LaTeX sources for cards 3 and 7, and the upstream card templates, are in
-[`AI_Usage_Cards/src/`](./AI_Usage_Cards/src/).
-
 **What AI was used for:** assistance with writing code and with writing
 documentation. Each card above records the categories for its own task.
 
