@@ -87,6 +87,16 @@ CHECKPOINT_REGISTRY = {
         "readout": "mean pooling over hidden_states[10] (layer 11, incl. [CLS]/[SEP]); same config and seed as tunedC, --readout_layer 11",
         "native_pooling": "mean",
     },
+    # Stage 2 warm-started from the NLI bi-encoder (models/nli-biencoder.pt,
+    # nli_pretrain.py) instead of vanilla bert-base-uncased, with the finetuning
+    # recipe adjusted for a continued-pretraining start: no freeze_bert_layers,
+    # lr 5e-06 (vs tunedC's 1e-05), epochs 4/patience 2 (vs 6/3), warmup_steps
+    # 100. bert_dropout/weight_decay unchanged from tunedC (0.20/0.05).
+    "fromNLI": {
+        "path": "models/finetune-4-5e-06-sts-fromNLI-unfrozen-warmup.pt",
+        "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); dev pearson 0.7432 (raw, best over patience window)",
+        "native_pooling": "mean",
+    },
 }
 CHECKPOINT_TAGS = tuple(CHECKPOINT_REGISTRY.keys())
 # Used as the --checkpoints default everywhere. Has to stay the original five,
