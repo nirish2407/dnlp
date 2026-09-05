@@ -1216,6 +1216,26 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 
 **Final development performance:** Accuracy = **0.907**, MCC = **0.214**.
 
+### 4.5.10) Deeper classification head
+
+**Motivation:** In the baseline, the BART sentence-pair representation is passed directly to a single linear classification layer. A deeper classification head adds additional nonlinear layers between the BART representation and the final multi-label prediction layer. This gives the classifier greater capacity to learn more complex relationships in the sentence-pair representation and may help distinguish between paraphrase types that are difficult to separate using a single linear transformation.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5635 | 0.9060 | 0.0386 | 0.7755 | 0.1065 | New best |
+| 2 | 0.5173 | 0.9072 | 0.0770 | 0.8429 | 0.1394 | New best |
+| 3 | 0.4667 | 0.9129 | 0.2589 | 0.8816 | 0.1726 | New best |
+| 4 | 0.4013 | 0.9230 | 0.4483 | 0.8959 | 0.2011 | New best |
+| 5 | 0.3407 | 0.9313 | 0.5545 | 0.9028 | 0.2368 | New best |
+| 6 | 0.2862 | 0.9426 | 0.6325 | 0.9038 | 0.2373 | New best |
+| 7 | 0.2440 | 0.9515 | 0.7322 | 0.9070 | **0.2519** | **New best** |
+| 8 | 0.2091 | 0.9594 | 0.7757 | 0.9072 | 0.2417 | No improvement (1/2) |
+| 9 | 0.1841 | 0.9639 | 0.8058 | 0.9064 | 0.2390 | No improvement (2/2) |
+
+Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2519**.
+
+**Final development performance:** Dev Accuracy = **0.907**, Dev MCC = **0.252**.
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results

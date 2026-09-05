@@ -18,7 +18,7 @@ from bart_detection_contrastive_learning import *
 TQDM_DISABLE = False
 
 class BartWithClassifier(nn.Module):
-    def __init__(self, num_labels=26, dropout=0.2, pooling="mean"):
+    def __init__(self, num_labels=26, dropout=0.2, pooling="mean", classifier_hidden_size=1024):
         super(BartWithClassifier, self).__init__()
 
         self.bart = BartModel.from_pretrained("facebook/bart-large", local_files_only=True)
@@ -30,11 +30,23 @@ class BartWithClassifier(nn.Module):
         # "eos"  -> last EOS-token representation
         self.pooling = pooling
 
-        # Dropout applied to the BART representation
-        # before it is passed to the classifier.
-        self.dropout = nn.Dropout(dropout)
+        # ------------------------------------------------------------
+        # Deeper classification head
+        #
+        # First linear layer: 1024 -> classifier_hidden_size
+        # GELU: introduces non-linearity
+        # Dropout: regularization
+        # Final linear layer: classifier_hidden_size -> 26
+        # ------------------------------------------------------------
 
-        self.classifier = nn.Linear(self.bart.config.hidden_size, num_labels)
+        hidden_size = self.bart.config.hidden_size
+
+        self.classifier = nn.Sequential(
+            nn.Linear(hidden_size, classifier_hidden_size),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(classifier_hidden_size, num_labels)
+        )
 
     def forward(self, input_ids, attention_mask=None):
 
@@ -132,10 +144,7 @@ class BartWithClassifier(nn.Module):
         # Classification head
         # ------------------------------------------------------------
 
-        # Apply classification-head dropout
-        pooled_output = self.dropout(pooled_output)
-
-        # Add an additional fully connected layer to obtain the logits
+        # Pass the pooled BART representation through the deeper nonlinear classification head
         logits = self.classifier(pooled_output)
 
         return logits
@@ -820,6 +829,13 @@ def get_args():
         help="Enable contrastive pretraining before classification training"
     )
 
+    parser.add_argument(
+        "--classifier_hidden_size",
+        type=int,
+        default=1024,
+        help="Hidden size of the additional classification layer"
+    )
+
     args = parser.parse_args()
     return args
 
@@ -868,7 +884,11 @@ def finetune_paraphrase_detection(args):
     print(f"Dev samples: {len(dev_dataset)}")
 
     # Create BART classifier.
-    model = BartWithClassifier(dropout=args.dropout, pooling=args.pooling)
+    model = BartWithClassifier(
+        dropout=args.dropout, 
+        pooling=args.pooling,
+        classifier_hidden_size=args.classifier_hidden_size
+    )
     model.to(device)
 
     if args.contrastive:
