@@ -312,6 +312,26 @@ def train_multitask(args):
     print(f"Training task: {args.task}", flush=True)
 
     model = MultitaskBERT(config)
+    # Optionally warm-start BERT from an earlier checkpoint (e.g. the NLI
+    # bi-encoder) instead of vanilla bert-base-uncased. Only bert.* is copied;
+    # the task heads stay freshly initialised, and requires_grad set by
+    # freeze_bert_layers in __init__ is unaffected by loading weights.
+    # Default None = untouched behaviour for every existing run.
+    if args.init_from_checkpoint:
+        saved_init = torch.load(
+            args.init_from_checkpoint, map_location="cpu", weights_only=False
+        )
+        bert_weights = {
+            k[len("bert."):]: v
+            for k, v in saved_init["model"].items()
+            if k.startswith("bert.")
+        }
+        model.bert.load_state_dict(bert_weights)
+        print(
+            f"Initialised BERT from {args.init_from_checkpoint} "
+            f"({len(bert_weights)} tensors); task heads left fresh.",
+            flush=True,
+        )
     model = model.to(device)
 
     lr = args.lr
@@ -647,6 +667,14 @@ def get_args():
         help="which layer predict_similarity pools from, 1-indexed. STS only, the "
              "other heads don't care. Default None = last_hidden_state via the "
              "original code path, so old checkpoints stay reproducible.",
+    )
+    parser.add_argument(
+        "--init_from_checkpoint",
+        type=str,
+        default=None,
+        help="warm-start BERT from another checkpoint's bert.* weights (e.g. the NLI "
+             "bi-encoder from nli_pretrain.py) instead of vanilla bert-base-uncased. "
+             "Task heads are still initialised fresh. Default None = normal behaviour.",
     )
     parser.add_argument(
         "--patience",
