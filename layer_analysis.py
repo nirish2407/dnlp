@@ -1,22 +1,11 @@
 #!/usr/bin/env python3
 
 """
-Layer-wise analysis of BERT for Semantic Textual Similarity (STS).
+Per-layer [CLS] cosine vs gold, plus a breakdown by similarity regime
+(low/medium/high) to see if different layers handle different ranges better.
 
-For every layer of BERT, this script extracts the [CLS] token representation
-for each sentence in a pair, computes their cosine similarity, and correlates
-that similarity with the gold STS score. This lets us see which layer is most
-predictive of similarity overall, and whether different similarity regimes
-(low/medium/high) are best captured by different layers.
-
-This script is deliberately CLS-only by design (that is its documented,
-narrow purpose): the exhaustive layer x pooling x representation sweep lives
-in pooling_geometry_analysis.py. Use --checkpoints to select which of the
-five canonical model conditions to run (default: all five); each produces
-its own JSON/plot, plus one combined comparison plot across whichever
-checkpoints have been run.
-
-This script is inference-only: no training happens here.
+CLS-only on purpose -- the full layer x pooling x representation sweep is in
+pooling_geometry_analysis.py. Inference only, nothing trains here.
 """
 
 import argparse
@@ -36,8 +25,7 @@ from pooling_geometry_analysis import CANONICAL_TAGS, CHECKPOINT_TAGS, load_bert
 from tokenizer import BertTokenizer
 
 NUM_LAYERS = 12
-# Half-open bounds [low, high) except the last regime, which is closed on both
-# ends so that a gold score of exactly 5.0 is still included.
+# half-open [low, high), except the top one is closed so gold == 5.0 still counts
 REGIMES = {
     "low (0-2)": (0.0, 2.0),
     "medium (2-4)": (2.0, 4.0),
@@ -46,8 +34,6 @@ REGIMES = {
 
 
 class STSDataset(Dataset):
-    """Loads sentence pairs and gold scores from the STS dev csv."""
-
     def __init__(self, filepath):
         self.data = []
         with open(filepath, "r", encoding="utf-8") as fp:
@@ -85,11 +71,7 @@ def collate_fn(batch, tokenizer):
 
 
 def compute_layerwise_similarities(bert, dataloader, device):
-    """
-    Runs both sentences of every pair through BERT with output_hidden_states=True
-    and returns, for each of the 12 layers, the cosine similarity between the
-    [CLS] tokens of the two sentences, together with the gold scores.
-    """
+    """CLS-CLS cosine per layer, plus the gold scores."""
     per_layer_preds = [[] for _ in range(NUM_LAYERS)]
     gold_scores = []
 
@@ -115,8 +97,6 @@ def compute_layerwise_similarities(bert, dataloader, device):
 
 
 def compute_correlations_per_layer(per_layer_preds, gold_scores, indices=None):
-    """Computes BOTH Pearson and Spearman per layer, optionally restricted to a
-    subset of indices. Returns a list of {"pearson": ..., "spearman": ...} dicts."""
     correlations = []
     for layer_preds in per_layer_preds:
         if indices is not None:
@@ -148,16 +128,14 @@ def run_analysis_for_tag(tag, args, device):
 
     overall = compute_correlations_per_layer(per_layer_preds, gold_scores)
 
-    print(f"\n[{tag}] Layer | Pearson | Spearman (primary)")
-    print("-" * 38)
+    print(f"\n[{tag}] layer | pearson | spearman")
     for layer_idx, corr in enumerate(overall, start=1):
         print(f"{layer_idx:>5} | {corr['pearson']:>7.4f} | {corr['spearman']:>8.4f}")
 
-    # Split the dev set into similarity regimes and find the best layer within each.
-    # NOTE: correlations computed within a restricted gold-score range are
-    # mechanically attenuated relative to the overall correlation (range
-    # restriction) -- these numbers are only meaningful compared to another
-    # model's numbers under the SAME restriction, never against the overall figure.
+    # Best layer within each similarity band.
+    # IMPORTANT: restricting the gold range attenuates correlation mechanically
+    # (range restriction), so these are only comparable to another model's
+    # numbers under the same restriction. Never compare them to the overall.
     regime_results = {}
     max_score = max(high for _, high in REGIMES.values())
     for regime_name, (low, high) in REGIMES.items():
@@ -226,10 +204,7 @@ def plot_layerwise_correlations(results, plot_dir, filename, tag):
 
 
 def plot_all_checkpoints_comparison(output_dir, plot_dir):
-    """Overlays the per-layer Spearman curve for every checkpoint tag that
-    currently has a saved layer_analysis_{tag}.json. Generalizes the old
-    two-line pretrained/finetuned "before vs. after" comparison to however
-    many of the five tags are present."""
+    """One curve per checkpoint that has a saved json."""
     layers = list(range(1, NUM_LAYERS + 1))
     available = {}
     for tag in CHECKPOINT_TAGS:
@@ -263,7 +238,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
-        help="Which of the five canonical model conditions to analyze.",
+        help="which model conditions to analyze.",
     )
     parser.add_argument(
         "--sts_dev", type=str, default="data/sts-similarity-dev.csv",

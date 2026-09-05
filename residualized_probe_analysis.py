@@ -1,53 +1,15 @@
 #!/usr/bin/env python3
 
 """
-Residualized linear probe: is there non-lexical semantic signal in BERT's
-representations, and if so, where (which layer, which pooling, which
-checkpoint)?
+Is there any non-lexical signal in BERT's representations, and which layer has it?
 
-This determines whether the "distillation" direction (teaching cosine
-similarity to expose information it currently misses) is worth pursuing at
-all: if representations contain nothing beyond word overlap for this task,
-there is nothing non-lexical left to distill.
+For every (layer, pooling, checkpoint) we fit two Ridge probes on [u, v, |u-v|]:
+one predicting the raw gold score, one predicting gold minus what a lexical model
+already explains. The second is the interesting one. random_init is the control --
+whatever the probe scores there is its own capacity, not real signal.
 
-For each (layer, pooling, checkpoint) combination we report:
-  1. cos_vs_gold / cos_vs_lexical: how well raw cosine similarity at that
-     representation correlates with the gold score, and with the canonical
-     lexical floor (content-word Jaccard, from lexical_baseline_check.py) --
-     answers "is this layer just recomputing word overlap?".
-  2. plain probe: a Ridge-regularized linear probe on [u, v, |u-v|], fit on
-     STS TRAIN, evaluated on STS TRAIN (fit split) and STS DEV, predicting
-     the raw gold score. This is the total linearly-decodable signal. Both
-     splits are reported, plus the gap, so overfitting is visible.
-  3. residual probe: a lexical model is fit on TRAIN only and used to
-     residualize gold on both splits; the linear probe is then fit on TRAIN
-     to predict the TRAIN residual and evaluated on TRAIN and DEV residuals.
-     This isolates the part of human similarity judgment the lexical model
-     cannot explain. Two residualization targets are available
-     (--residualize_against):
-       - content_word (default): OLS on the single content-word Jaccard
-         feature. A single weak feature, so this produces an UPPER BOUND on
-         non-lexical signal, not a measurement -- a lot of lexical signal a
-         richer model would catch is left inside the "residual".
-       - full_lexical: RidgeCV on a 9-feature lexical model (Jaccard,
-         token-F1, IDF-weighted overlap, content-word Jaccard, length ratio,
-         character 4-gram Jaccard, a number-mismatch flag, intersection
-         size, length difference). Still technically an upper bound (no
-         finite feature set proves the ceiling), but a substantially tighter
-         one: this feature set alone reaches ~0.70 Pearson against gold on
-         this dataset, matching the best BERT readout measured anywhere in
-         this project.
-
-Five checkpoints are compared via --checkpoints: two data-free controls
-(random_init, pretrained) and three trained models (part1, meanpool, tunedC).
-The random-init run is a control: if its probe scores are close to the
-trained checkpoints' probes, that means the probe is partly exploiting its
-own capacity in a high-dimensional space rather than reading real
-information out of the representation, and the other results must be
-discounted accordingly.
-
-Both Pearson and Spearman are reported everywhere; Spearman is the primary
-metric in plots and single-number summaries, per standard STS practice.
+Residual probe scores are an UPPER BOUND, not a measurement: whatever lexical
+structure the residualization target misses still gets counted as "residual".
 """
 
 import argparse
@@ -94,13 +56,7 @@ def _char_ngrams(sent, n=4):
 
 
 class FullLexicalFeaturizer:
-    """
-    9-feature lexical model: Jaccard, token-F1, IDF-weighted overlap,
-    content-word Jaccard, length ratio, character 4-gram Jaccard, a
-    number-mismatch flag, intersection size, and absolute length difference.
-    IDF is estimated on TRAIN sentences only (never dev), matching every
-    other unsupervised statistic in this project's analysis scripts.
-    """
+    """9 lexical features. IDF comes from TRAIN sentences only, never dev."""
 
     def __init__(self, train_rows):
         docs = [_tok(r[s]) for r in train_rows for s in (0, 1)]
@@ -143,12 +99,9 @@ class FullLexicalFeaturizer:
 
 def fit_residualization_target(target, train_rows, dev_rows, y_train, y_dev):
     """
-    Returns (residual_train, residual_dev, lex_dev_scores, lex_pearson, lex_spearman)
-    for the requested residualization target. lex_dev_scores/pearson/spearman are
-    always the single content-word Jaccard vs gold (used for the cos_vs_lexical
-    diagnostic regardless of which target residualizes the probe), since that is
-    the canonical, checkpoint-independent lexical floor this project reports
-    everywhere else.
+    Fits the lexical model on TRAIN and subtracts it from gold on both splits.
+    The lex_* numbers returned are always plain content-word Jaccard regardless
+    of --residualize_against, since that's the floor we quote everywhere else.
     """
     lex_dev_scores = np.array([content_word_jaccard(r[0], r[1]) for r in dev_rows])
     lex_pearson, _ = pearsonr(lex_dev_scores, y_dev)
@@ -174,7 +127,6 @@ def fit_residualization_target(target, train_rows, dev_rows, y_train, y_dev):
 
 
 def build_probe_features(u, v):
-    """[u, v, |u-v|] -- as specified for the residualized probe."""
     diff = torch.abs(u - v)
     return torch.cat([u, v, diff], dim=-1).numpy()
 
@@ -216,11 +168,10 @@ def run_analysis_for_tag(tag, args, device):
     )
 
     grid = {}
-    # Per-example dev predictions, kept only when --dump_predictions is set.
-    # The JSON grid stores scalar correlations, which is not enough to bootstrap:
-    # a paired bootstrap has to resample dev EXAMPLES and recompute each
-    # condition's correlation on the same resampled indices. Dumping these once
-    # makes every later bootstrap free of BERT compute.
+    # The JSON only keeps scalar correlations, which isn't enough to bootstrap --
+    # that needs per-example predictions so you can resample dev examples and
+    # recompute every condition on the same indices. Only saved with
+    # --dump_predictions so we don't rewrite everything by accident.
     dumps = {"y_dev": y_dev, "residual_dev": residual_dev, "lex_dev": lex_dev}
     for layer, method in itertools.product(range(NUM_LAYERS), POOLING_METHODS):
         u_train, v_train = train_sent1_pooled[(layer, method)], train_sent2_pooled[(layer, method)]
@@ -233,15 +184,14 @@ def run_analysis_for_tag(tag, args, device):
         cos_vs_lex_p, _ = pearsonr(cos_dev, lex_dev)
         cos_vs_lex_s, _ = spearmanr(cos_dev, lex_dev)
 
-        # probe features, fit once, reused for both probe targets
+        # same features for both probes
         X_train = build_probe_features(u_train, v_train)
         X_dev = build_probe_features(u_dev, v_dev)
         scaler = StandardScaler().fit(X_train)
         X_train_scaled = scaler.transform(X_train)
         X_dev_scaled = scaler.transform(X_dev)
 
-        # plain probe: predict raw gold. Train AND dev reported, so overfitting
-        # (a large train-dev gap) is visible rather than implicit.
+        # report train as well as dev so the overfitting gap is visible
         plain_probe = RidgeCV(alphas=ALPHAS).fit(X_train_scaled, y_train)
         plain_train_preds = plain_probe.predict(X_train_scaled)
         plain_dev_preds = plain_probe.predict(X_dev_scaled)
@@ -250,7 +200,7 @@ def run_analysis_for_tag(tag, args, device):
         plain_dev_p, _ = pearsonr(plain_dev_preds, y_dev)
         plain_dev_s, _ = spearmanr(plain_dev_preds, y_dev)
 
-        # residual probe: predict the part of gold the lexical model cannot explain
+        # this one predicts what the lexical model can't explain
         residual_probe = RidgeCV(alphas=ALPHAS).fit(X_train_scaled, residual_train)
         residual_train_preds = residual_probe.predict(X_train_scaled)
         residual_dev_preds = residual_probe.predict(X_dev_scaled)
@@ -281,7 +231,7 @@ def run_analysis_for_tag(tag, args, device):
             "residual_probe_dev_pearson": float(residual_dev_p),
             "residual_probe_dev_spearman": float(residual_dev_s),
             "residual_probe_train_dev_gap_spearman": float(residual_train_s - residual_dev_s),
-            # kept for backward-compatible access by older plotting code / notebooks
+            # old key names, some earlier plotting code still reads these
             "plain_probe_pearson": float(plain_dev_p),
             "plain_probe_spearman": float(plain_dev_s),
             "residual_probe_pearson": float(residual_dev_p),
@@ -402,7 +352,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
-        help="Which of the five canonical model conditions to analyze.",
+        help="which model conditions to analyze.",
     )
     parser.add_argument(
         "--residualize_against", type=str, default="content_word",
@@ -420,10 +370,9 @@ def get_args():
     parser.add_argument("--plot_dir", type=str, default="results/plots/")
     parser.add_argument(
         "--dump_predictions", action="store_true",
-        help="Additionally write per-example dev predictions to "
-             "<output_dir>/residual_probe_preds_<tag>.npz, so residual_bootstrap.py "
-             "can compute paired confidence intervals without re-encoding. Off by "
-             "default: the JSON output is byte-for-byte unchanged either way.",
+        help="also save per-example dev predictions to residual_probe_preds_<tag>.npz "
+             "for residual_bootstrap.py. Off by default, and the json is the same "
+             "either way.",
     )
     return parser.parse_args()
 

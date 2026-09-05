@@ -36,7 +36,6 @@ so generate the dumps once before running this:
 """
 
 import argparse
-import itertools
 import json
 import os
 

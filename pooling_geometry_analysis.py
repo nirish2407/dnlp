@@ -1,37 +1,15 @@
 #!/usr/bin/env python3
 
 """
-Layer x pooling x representation ablation for STS.
+Layer x pooling x representation sweep for STS.
 
-Goal: determine whether poor STS performance at deep BERT layers is caused by
-how we extract/normalize sentence representations (pooling strategy, an
-anisotropic offset) rather than the layer lacking semantic information.
+Trying to work out whether the deep layers look bad because they actually lack
+semantic info, or just because of how we pool/normalize. Nothing trains here --
+the mean vector for centering is estimated on TRAIN sentences only so dev stays
+held out.
 
-For every one of BERT's 12 layers, four pooling strategies, and two
-representations (raw / mean-centered), this script computes cosine similarity
-between the two sentences of each STS dev pair and correlates it with the
-gold score. No training is involved anywhere in this script: mean-centering
-uses a single global mean vector per (layer, pooling) estimated, unsupervised,
-from the STS TRAIN sentences (not dev, to keep dev fully held out), and
-subtracted from every embedding before taking cosine similarity.
-
-Pooling strategies:
-  - cls:            the [CLS] token's hidden state
-  - mean:            mean over all non-padding tokens (attention-mask aware)
-  - mean_no_special: mean over all non-padding tokens excluding [CLS] and [SEP]
-  - max:             element-wise max over all non-padding tokens
-                      (padding positions are masked to -inf before the max,
-                      since BERT does not guarantee padding hidden states are
-                      exactly zero)
-
-This module is also the shared home for the checkpoint registry
-(CHECKPOINT_REGISTRY / load_bert_for_tag) that layer_analysis.py,
-lexical_baseline_check.py, residualized_probe_analysis.py, and
-linear_alignment_probe.py all import, so every analysis script names its five
-model conditions the same way and writes to non-colliding filenames.
-
-Run with --checkpoints to select which of the five canonical conditions to
-analyze (default: all five).
+Also the shared home for CHECKPOINT_REGISTRY, which every other analysis script
+imports so they all name the model conditions the same way.
 """
 
 import argparse
@@ -55,27 +33,17 @@ NUM_LAYERS = 12
 POOLING_METHODS = ["cls", "mean", "mean_no_special", "max"]
 REPRESENTATIONS = ["raw", "centered"]
 
-# ---------------------------------------------------------------------------
-# Shared checkpoint registry.
+# Shared checkpoint registry, imported by all the other analysis scripts so
+# filenames and plot labels stay consistent. The five canonical tags are
+# random_init/pretrained/part1/meanpool/tunedC; the tunedC_* ones were added
+# later for the seed and readout-layer checks.
 #
-# Every analysis script identifies model conditions by these short tags
-# instead of raw --checkpoint paths, so filenames, JSON keys, and plot labels
-# are consistent everywhere. The five canonical tags are random_init,
-# pretrained, part1, meanpool, tunedC; tunedC_seed2026/tunedC_seed42/tunedC_L11
-# are secondary tags added for the seed-stability and readout-layer checks and
-# are not part of the "all five" canonical set some scripts' docstrings refer
-# to. "readout" records how predict_similarity actually pooled embeddings when
-# that checkpoint was TRAINED (pure metadata: none of the analyses in this
-# file or the other four scripts use a checkpoint's own predict_similarity --
-# they all re-pool raw hidden_states themselves via pool_layer, so this never
-# changes what gets computed, only what gets reported). part1 was trained with
-# BERT's pooler_output (CLS -> dense -> tanh); meanpool and tunedC were
-# trained with masked_mean_pool over ALL tokens including [CLS]/[SEP], i.e.
-# pooling method "mean" in this file's terms, not "mean_no_special".
-# "native_pooling" records that pooling choice for scripts
-# (linear_alignment_probe.py) that must pick a single pooling to represent a
-# checkpoint rather than sweeping all four.
-# ---------------------------------------------------------------------------
+# "readout" is just metadata -- none of these scripts call a checkpoint's own
+# predict_similarity, they all re-pool hidden_states themselves via pool_layer.
+# "native_pooling" is the pooling that checkpoint trained with, needed by
+# linear_alignment_probe.py which has to pick one instead of sweeping all four.
+# Careful: meanpool/tunedC trained with mean over ALL tokens, so that's "mean"
+# here, not "mean_no_special".
 CHECKPOINT_REGISTRY = {
     "random_init": {
         "path": None,
@@ -102,12 +70,8 @@ CHECKPOINT_REGISTRY = {
         "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); dev pearson 0.7356 (epoch 4, regularized, best model)",
         "native_pooling": "mean",
     },
-    # Seed replicates and the layer-11 readout test, added alongside
-    # --readout_layer in multitask_classifier.py. Same config as tunedC
-    # (bert_dropout 0.20, weight_decay 0.05, freeze_bert_layers 3, epochs 6,
-    # patience 3), run via run_sts_seed_and_layer_sweep.sh. Dev pearson is
-    # deliberately NOT filled in below until those jobs have actually run --
-    # see compare_seeds.py for the seed pair's numbers once they exist.
+    # seed replicates + the L11 readout test, all same config as tunedC.
+    # numbers are in compare_seeds.py output, not repeated here
     "tunedC_seed2026": {
         "path": "models/finetune-6-1e-05-sts-tunedC_seed2026.pt",
         "readout": "mean pooling over last_hidden_state (incl. [CLS]/[SEP]); same config as tunedC, seed 2026",
@@ -125,25 +89,16 @@ CHECKPOINT_REGISTRY = {
     },
 }
 CHECKPOINT_TAGS = tuple(CHECKPOINT_REGISTRY.keys())
-# The original five, used as every script's --checkpoints DEFAULT so that
-# running any analysis script with no --checkpoints flag keeps behaving
-# exactly as it did before the seed/layer tags existed -- in particular it
-# does not abort with a missing-checkpoint error just because
-# tunedC_seed2026/tunedC_seed42/tunedC_L11 haven't been trained yet.
-# CHECKPOINT_TAGS itself is still the full set and is what --choices allows,
-# so the new tags remain selectable via an explicit --checkpoints.
+# Used as the --checkpoints default everywhere. Has to stay the original five,
+# otherwise running any script with no args tries to load the tunedC_* ones and
+# dies if they aren't trained yet. Full set is still what --choices allows.
 CANONICAL_TAGS = ("random_init", "pretrained", "part1", "meanpool", "tunedC")
 
 
 def load_bert_for_tag(tag, device, local_files_only):
     """
-    Loads a BertModel for one of the five canonical checkpoint tags, in eval
-    mode. Returns (bert, meta), where meta is the CHECKPOINT_REGISTRY entry
-    plus the resolved tag, ready to embed directly into an output JSON's
-    metadata block.
-
-    Fails loudly (FileNotFoundError) if a checkpoint tag's file is missing,
-    rather than silently skipping it -- callers should let this propagate.
+    Loads a BertModel for one of the registry tags, in eval mode. Raises on a
+    missing checkpoint rather than skipping it quietly -- let that propagate.
     """
     if tag not in CHECKPOINT_REGISTRY:
         raise ValueError(f"Unknown checkpoint tag {tag!r}; choose from {CHECKPOINT_TAGS}")
@@ -154,22 +109,20 @@ def load_bert_for_tag(tag, device, local_files_only):
         config, _ = BertConfig.from_pretrained(
             "bert-base-uncased", local_files_only=local_files_only, return_unused_kwargs=True
         )
-        # BertPreTrainedModel.from_pretrained normally sets this dynamically; we're
-        # bypassing that path on purpose (to skip loading pretrained weights), so set
-        # it ourselves -- BertPreTrainedModel.__init__ reads config.name_or_path.
+        # from_pretrained normally sets this, but we're skipping it on purpose to
+        # avoid loading the pretrained weights, and __init__ reads name_or_path
         config.name_or_path = "bert-base-uncased-random-init"
-        bert = BertModel(config)  # BertModel.__init__ already calls self.init_weights()
+        bert = BertModel(config)  # init_weights() already called in here
     elif tag == "pretrained":
         bert = BertModel.from_pretrained("bert-base-uncased", local_files_only=local_files_only)
     else:
         if not os.path.exists(path):
             raise FileNotFoundError(
-                f"Checkpoint for tag '{tag}' not found at '{path}'. Every analysis "
-                f"script fails loudly on a missing checkpoint instead of silently "
-                f"skipping it -- fetch the checkpoint or drop '{tag}' from --checkpoints."
+                f"Checkpoint for tag '{tag}' not found at '{path}'. Get the checkpoint "
+                f"or drop '{tag}' from --checkpoints."
             )
-        # Only load the "bert.*" weights: the task-specific classifier heads are
-        # irrelevant here and their layer names differ across MultitaskBERT versions.
+        # only the bert.* weights -- head names differ between MultitaskBERT
+        # versions and we don't use them here anyway
         saved = torch.load(path, map_location=device, weights_only=False)
         config = saved["model_config"]
         bert = BertModel.from_pretrained(
@@ -237,8 +190,11 @@ def pool_layer(hidden_states, attention_mask, method):
 
 def encode_all_layers_pooled(bert, sentences, tokenizer, device, batch_size):
     """
-    Runs `sentences` through BERT once and returns, for every (layer, pooling)
-    combination, a [N, hidden_size] tensor of pooled embeddings.
+    One pass through BERT, returns a [N, hidden] tensor per (layer, pooling).
+
+    hidden_states[i] is transformer block i+1's output -- bert.py doesn't stick
+    the embedding output on the front the way huggingface does. So index 0 here
+    is layer 1, and everything downstream writes it out as layer{i+1}.
     """
     pooled = {
         (layer, method): [] for layer in range(NUM_LAYERS) for method in POOLING_METHODS
@@ -264,23 +220,16 @@ def encode_all_layers_pooled(bert, sentences, tokenizer, device, batch_size):
 
 
 def compute_train_means(bert, train_rows, tokenizer, device, batch_size):
-    """
-    Computes one global mean vector per (layer, pooling method), estimated
-    over all sentence1 + sentence2 sentences of the STS TRAIN set (unsupervised,
-    no labels used). Dev data is never touched here.
-    """
+    """One mean vector per (layer, pooling), from TRAIN sentences only. No labels
+    involved, dev never touched."""
     all_sentences = [r[0] for r in train_rows] + [r[1] for r in train_rows]
     pooled = encode_all_layers_pooled(bert, all_sentences, tokenizer, device, batch_size)
     return {key: emb.mean(dim=0, keepdim=True) for key, emb in pooled.items()}
 
 
 def load_canonical_lexical_floor(output_dir):
-    """
-    Reads results/lexical_baseline.json (the single canonical lexical-overlap
-    file produced by lexical_baseline_check.py) and returns the content-word
-    Jaccard variant's (pearson, spearman) as the reference "lexical floor", or
-    (None, None) if that file does not exist yet.
-    """
+    """content-word Jaccard vs gold from lexical_baseline.json, or (None, None)
+    if that hasn't been generated yet."""
     path = os.path.join(output_dir, "lexical_baseline.json")
     if not os.path.exists(path):
         return None, None
@@ -428,12 +377,8 @@ def plot_heatmaps(results, plot_dir, filename, tag):
 
 
 def plot_checkpoint_comparison(output_dir, plot_dir, pooling="mean_no_special", representation="centered"):
-    """
-    Overlays per-layer Spearman curves for every checkpoint tag that already
-    has a saved pooling_geometry_{tag}.json, at one fixed (pooling,
-    representation) site. Generalizes the old two-line pretrained/finetuned
-    "before vs. after" comparison to however many of the five tags are present.
-    """
+    """Overlays the per-layer curve for whichever checkpoints have a saved json,
+    at one fixed pooling/representation."""
     layers = list(range(1, NUM_LAYERS + 1))
     available = {}
     for tag in CHECKPOINT_TAGS:
@@ -467,7 +412,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
-        help="Which of the five canonical model conditions to analyze.",
+        help="which model conditions to analyze. defaults to the original five.",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")

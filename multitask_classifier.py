@@ -44,19 +44,15 @@ N_SENTIMENT_CLASSES = 5
 
 def masked_mean_pool(hidden_states, attention_mask):
     """
-    Averages token representations over the sequence, ignoring padding.
+    Mean over the sequence, ignoring padding. [batch, seq, hidden] -> [batch, hidden].
 
-    hidden_states: [batch, seq_len, hidden_size]
-    attention_mask: [batch, seq_len], 1 for real tokens, 0 for padding
-    returns: [batch, hidden_size]
-
-    Module level rather than a method so the analysis scripts can import it and
-    read a checkpoint with exactly the pooling it was trained with.
+    Kept at module level (not a method) so the analysis scripts can import it and
+    pool a checkpoint the same way it was trained.
     """
-    mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)  # [batch, seq_len, 1]
-    summed = (hidden_states * mask).sum(dim=1)                   # [batch, hidden_size]
-    # clamp guards the all-padding edge case, which would otherwise divide by 0
-    counts = mask.sum(dim=1).clamp(min=1e-9)                     # [batch, 1]
+    mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)
+    summed = (hidden_states * mask).sum(dim=1)
+    # clamp or an all-padding row divides by zero
+    counts = mask.sum(dim=1).clamp(min=1e-9)
     return summed / counts
 
 
@@ -73,24 +69,19 @@ class MultitaskBERT(nn.Module):
     def __init__(self, config):
         super(MultitaskBERT, self).__init__()
 
-        # Load pre-trained BERT model.
-        # config.hidden_dropout_prob is MultitaskBERT's own dropout (self.dropout,
-        # used by the classifier heads) and does NOT reach BERT's internal layers --
-        # those read hidden_dropout_prob off the pretrained BertConfig, which ships
-        # 0.1. bert_dropout, when set, overrides that; left as None the pretrained
-        # value is kept, so existing behaviour is unchanged.
+        # Careful with the two dropouts. config.hidden_dropout_prob is only OUR
+        # dropout layer (self.dropout, used by the heads) -- it never reaches
+        # BERT's internal layers, which read their rate off the pretrained
+        # BertConfig and default to 0.1. bert_dropout is the one that actually
+        # overrides that. Leaving it None keeps the pretrained value.
         bert_kwargs = {"local_files_only": config.local_files_only}
         bert_dropout = getattr(config, "bert_dropout", None)
         if bert_dropout is not None:
             bert_kwargs["hidden_dropout_prob"] = bert_dropout
         self.bert = BertModel.from_pretrained("bert-base-uncased", **bert_kwargs)
 
-        # Which layer's hidden state predict_similarity pools from. None (the
-        # default, and what every checkpoint saved before this option existed
-        # has) means "use last_hidden_state exactly as returned by a plain
-        # self.bert(ids, mask) call" -- see predict_similarity for why that is
-        # kept as a separate code path rather than unified with the
-        # output_hidden_states one below.
+        # None means last_hidden_state, which is what every checkpoint from
+        # before this option existed will get via the getattr fallback.
         self.readout_layer = getattr(config, "readout_layer", None)
 
         # Freeze BERT parameters for pretraining, unfreeze for finetuning
@@ -100,10 +91,9 @@ class MultitaskBERT(nn.Module):
             elif config.option == "finetune":
                 param.requires_grad = True
 
-        # Optionally freeze the embeddings and the lowest N transformer blocks.
-        # The layer-wise study found layers 1-3 barely move under STS finetuning
-        # (Pearson .099->.106, .145->.169, .119->.155), so their parameters are
-        # mostly capacity available for memorisation. 0 keeps every layer trainable.
+        # Freeze embeddings + the bottom N blocks. The layer analysis showed
+        # layers 1-3 barely move under STS finetuning anyway, so that capacity
+        # was mostly just available for memorising. 0 = train everything.
         freeze_layers = getattr(config, "freeze_bert_layers", 0)
         if config.option == "finetune" and freeze_layers > 0:
             for module in (
@@ -163,23 +153,17 @@ class MultitaskBERT(nn.Module):
         it will be handled as a logit by the appropriate loss function.
         Dataset: STS
         """
-        # Mean pooling over the token states, rather than forward()'s pooler_output.
-        # The layer-wise pooling study found mean pooling beats [CLS]/pooler at
-        # every one of the 12 layers, so this is the readout the similarity head
-        # is trained against. The other task heads still use forward().
+        # Mean pooling here instead of forward()'s pooler_output -- mean beat
+        # CLS at every layer in the pooling study. Only this head changed, the
+        # others still use forward().
         #
-        # readout_layer=None (the default) takes the exact original code path:
-        # last_hidden_state from a plain self.bert() call, with no
-        # output_hidden_states request. This is deliberately NOT unified with
-        # the readout_layer branch below, even though bert.py's hidden_states[11]
-        # is numerically identical to last_hidden_state (encode() in bert.py
-        # appends to all_hidden_states after every block, with no embedding
-        # entry prepended, so hidden_states[i] is transformer block i+1's
-        # output and hidden_states[11] IS last_hidden_state) -- requesting
-        # output_hidden_states always would store all 12 layers' activations on
-        # every forward pass even when only the last one is used, which is a
-        # real memory/compute cost existing checkpoints (including tunedC)
-        # never paid and shouldn't start paying just by loading this code.
+        # The two branches look redundant but aren't, don't merge them.
+        # hidden_states[i] is block i+1's output (bert.py's encode() appends
+        # after each block and doesn't prepend the embeddings like huggingface
+        # does), so hidden_states[11] really is last_hidden_state. BUT asking for
+        # output_hidden_states keeps all 12 layers around on every forward pass,
+        # and tunedC etc. were trained without paying that, so the None path has
+        # to stay exactly as it was.
         if self.readout_layer is None:
             out1 = self.bert(input_ids_1, attention_mask_1)
             out2 = self.bert(input_ids_2, attention_mask_2)
@@ -193,13 +177,10 @@ class MultitaskBERT(nn.Module):
         pool1 = masked_mean_pool(hidden1, attention_mask_1)
         pool2 = masked_mean_pool(hidden2, attention_mask_2)
 
-        # Compute cosine similarity between sentence embeddings.
-        # More principled than a linear layer for similarity tasks
-        # as it directly measures the angular distance between vectors.
+        # cosine rather than a linear layer, since it's directly measuring the
+        # angle between the two sentence vectors
         cos_sim = F.cosine_similarity(pool1, pool2, dim=-1)
-
-        # Scale output from (-1, 1) to (0, 5) to match the STS label range
-        return (cos_sim + 1) * 2.5
+        return (cos_sim + 1) * 2.5  # (-1,1) -> (0,5) to match the labels
 
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
@@ -269,9 +250,8 @@ def train_multitask(args):
             collate_fn=sst_dev_data.collate_fn,
         )
 
-    # STS dataset — semantic textual similarity (regression task)
+    # STS — regression, so isRegression=True to get float labels not class indices
     if args.task == "sts" or args.task == "multitask":
-        # isRegression=True ensures labels are treated as floats not class indices
         sts_train_data = SentencePairDataset(sts_train_data, args, isRegression=True)
         sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
 
@@ -382,7 +362,7 @@ def train_multitask(args):
                 train_loss += loss.item()
                 num_batches += 1
 
-        # STS training — MSE loss for regression (predicting similarity score 0-5)
+        # STS — MSE against the 0-5 gold score
         if args.task == "sts" or args.task == "multitask":
             for batch in tqdm(
                 sts_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
@@ -397,7 +377,6 @@ def train_multitask(args):
                 logits = model.predict_similarity(
                     b_ids_1, b_mask_1, b_ids_2, b_mask_2
                 )
-                # MSE loss since STS is a regression task
                 loss = F.mse_loss(logits, b_labels)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
@@ -472,7 +451,6 @@ def train_multitask(args):
             flush=True,
         )
 
-        # Save model checkpoint if dev performance improved
         if dev_acc > best_dev_acc:
             best_dev_acc = dev_acc
             best_epoch = epoch + 1
@@ -480,8 +458,8 @@ def train_multitask(args):
             save_model(model, optimizer, args, config, args.filepath)
         else:
             epochs_without_improvement += 1
-            # patience=0 disables early stopping, which is the original behaviour:
-            # every epoch runs and the best checkpoint is kept regardless.
+            # patience=0 turns early stopping off, which is the original
+            # behaviour (run every epoch, keep the best checkpoint)
             if args.patience > 0 and epochs_without_improvement >= args.patience:
                 print(
                     f"Early stopping after epoch {epoch + 1}: no dev improvement in "
@@ -666,12 +644,9 @@ def get_args():
         type=int,
         default=None,
         choices=range(1, 13),
-        help="1-indexed BERT layer predict_similarity pools from (STS only; other task "
-             "heads are unaffected). Default: None, i.e. last_hidden_state exactly as "
-             "before this option existed -- layer 12 in a 12-layer model, but reached via "
-             "a plain forward pass rather than an explicit hidden_states[11] lookup, so "
-             "existing checkpoints (which have no readout_layer in their saved config, "
-             "and so fall back to this default via getattr) remain bit-for-bit reproducible.",
+        help="which layer predict_similarity pools from, 1-indexed. STS only, the "
+             "other heads don't care. Default None = last_hidden_state via the "
+             "original code path, so old checkpoints stay reproducible.",
     )
     parser.add_argument(
         "--patience",

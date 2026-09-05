@@ -1,37 +1,18 @@
 #!/usr/bin/env python3
 
 """
-Canonical lexical-overlap baseline, plus a per-checkpoint layer-wise control.
+How much of STS is just word overlap? Computes three Jaccard variants against
+gold, no BERT involved.
 
-This is the SINGLE source of truth for "how well does surface word overlap
-alone predict gold STS similarity." It used to be computed two different,
-inconsistent ways in this project: a plain whitespace Jaccard here (~0.555
-Pearson) and a separately-implemented content-word Jaccard inside
-residualized_probe_analysis.py (~0.662 Pearson) -- two different numbers
-under similar-sounding names in different JSON files, which is exactly the
-kind of thing that gets misquoted. This script now computes all three
-variants side by side, in one place, and every other script imports either
-the content_word_jaccard() function directly or reads the canonical
-results/lexical_baseline.json for the reference number:
+This is the one place that number gets computed now. It used to be done two
+different ways (plain whitespace Jaccard here at ~0.555, content-word Jaccard
+inside residualized_probe_analysis.py at ~0.662) under similar names in
+different files, which was asking for someone to quote the wrong one.
+content_word is the canonical "lexical floor" everything else references.
 
-  - plain:        Jaccard over raw whitespace tokens (includes punctuation
-                   tokens produced by datasets.preprocess_string, and
-                   stopwords)
-  - punct_stripped: same as plain but punctuation tokens removed, stopwords kept
-  - content_word: punctuation AND stopwords removed (the strongest, and the
-                   one designated canonical "lexical floor" used as the
-                   reference line in every other script's plots)
-
-The lexical variants above are checkpoint-independent (pure text statistics)
-and are always computed once, regardless of --checkpoints, into
-results/lexical_baseline.json.
-
-Separately, --checkpoints controls a second, checkpoint-DEPENDENT analysis:
-for each requested model condition, per-layer correlation between that
-layer's cosine similarity and (a) gold and (b) the canonical content-word
-lexical floor -- this shows whether a layer's gold-correlation is mostly
-riding on a lexical-overlap signal, or capturing something the lexical
-baseline misses. Saved to results/lexical_baseline_{tag}.json.
+--checkpoints does a separate per-layer thing: correlate each layer's cosine
+with gold AND with the lexical floor, to see if a layer is just recomputing
+word overlap.
 """
 
 import argparse
@@ -55,7 +36,7 @@ from tokenizer import BertTokenizer
 
 NUM_LAYERS = 12
 
-# Standard NLTK-style English stopword list (hardcoded to avoid a new dependency).
+# hardcoded so we don't need nltk as a dependency
 STOPWORDS = {
     "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
     "in", "on", "at", "to", "of", "for", "with", "as", "by", "and", "or",
@@ -78,22 +59,18 @@ def _jaccard(words1, words2):
 
 
 def plain_jaccard(sent1, sent2):
-    """Jaccard over raw whitespace tokens: punctuation and stopwords both count."""
     return _jaccard(set(sent1.split()), set(sent2.split()))
 
 
 def punct_stripped_jaccard(sent1, sent2):
-    """Jaccard with punctuation tokens removed; stopwords still count."""
     words1 = {w for w in sent1.split() if w not in PUNCT}
     words2 = {w for w in sent2.split() if w not in PUNCT}
     return _jaccard(words1, words2)
 
 
 def content_word_jaccard(sent1, sent2):
-    """
-    Jaccard with punctuation AND stopwords removed. This is the canonical
-    "lexical floor" every other script in this project references.
-    """
+    """Punctuation and stopwords both stripped. This is the lexical floor
+    everything else in the project references."""
     words1 = {w for w in sent1.split() if w not in PUNCT and w not in STOPWORDS}
     words2 = {w for w in sent2.split() if w not in PUNCT and w not in STOPWORDS}
     return _jaccard(words1, words2)
@@ -107,11 +84,8 @@ LEXICAL_VARIANTS = {
 
 
 def compute_canonical_lexical_baseline(sts_dev_path):
-    """
-    Computes all three Jaccard variants against gold on STS dev, for every
-    variant, both Pearson and Spearman. No BERT model or training is involved
-    -- this is a pure text statistic and does not depend on --checkpoints.
-    """
+    """All three variants vs gold on dev. Pure text stats, no model, so this
+    doesn't depend on --checkpoints at all."""
     rows = load_sentences(sts_dev_path, with_labels=True)
     gold = [r[2] for r in rows]
 
@@ -154,8 +128,7 @@ def run_layerwise_check_for_tag(tag, canonical, args, device):
 
     per_layer = []
     print(f"\n[{tag}] pooling={args.pooling}")
-    print(f"{'layer':>5} | {'cos~gold P':>10} | {'cos~gold S':>10} | {'cos~lex P':>9} | {'cos~lex S':>9}")
-    print("-" * 60)
+    print("layer | cos~gold P | cos~gold S | cos~lex P | cos~lex S")
     for layer in range(NUM_LAYERS):
         cos = F.cosine_similarity(
             sent1_pooled[(layer, args.pooling)], sent2_pooled[(layer, args.pooling)], dim=-1
@@ -227,7 +200,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
-        help="Which of the five canonical model conditions to run the layer-wise check for.",
+        help="which model conditions to run the layer-wise check on.",
     )
     parser.add_argument(
         "--pooling", type=str, default="mean_no_special",

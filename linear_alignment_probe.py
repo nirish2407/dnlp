@@ -1,53 +1,20 @@
 #!/usr/bin/env python3
 
 """
-Linear alignment test: closes the "readout vs. representation" loop.
+Can a single linear map W fix the readout? i.e. does cos(Wu, Wv) on frozen
+features get you what finetuning got.
 
-The plain probe (residualized_probe_analysis.py) is NOT a fair test of the
-readout hypothesis, because its features [u, v, |u-v|] let it compute things
-cosine similarity structurally cannot (asymmetric pairwise interactions). A
-high probe score does not prove cosine similarity itself could be "fixed" --
-it only proves *some* linear function of the pair can predict gold.
+The plain probe in residualized_probe_analysis.py doesn't answer this, since
+[u, v, |u-v|] lets it compute asymmetric things cosine structurally can't. So a
+high score there doesn't mean cosine itself is fixable. This is the narrower
+version, using the exact form the model actually deploys. W is fit on TRAIN
+(with a slice held out for early stopping, dev never touched) against the same
+MSE loss predict_similarity uses.
 
-This script asks the narrower, honest question: can a single linear map W,
-applied independently to each frozen sentence embedding and then read out
-with plain cosine similarity -- cos(Wu, Wv), the exact functional form
-actually deployed -- recover what full finetuning achieved at the same
-readout site?
-
-W is fit on STS TRAIN (with an internal held-out slice of train for early
-stopping -- STS DEV is never touched during fitting) to minimize MSE against
-gold scores, mirroring the exact loss multitask_classifier.py uses to train
-predict_similarity ((cos_sim + 1) * 2.5 vs. gold). It is then evaluated on
-STS DEV, using the identical train/dev split as
-residualized_probe_analysis.py, so the resulting number sits directly next
-to the raw-cosine and plain-probe numbers already in results/residual_probe_*.json.
-
---rank and --identity_init are independently controllable. An earlier version
-of this script silently forced identity_init=False whenever --rank was set,
-so a rank sweep confounded rank with initialization (full-rank used identity
-init, every low-rank point used random init). Now: for low rank with
-identity_init requested, W is warm-started from a truncated identity (the
-first `rank` standard basis directions of the hidden space -- literally what
-"truncated SVD of the identity" reduces to, since every singular value of I
-is 1 and every direction is an equally valid singular vector). This is a
-principled but arbitrary choice of *which* rank directions to keep (the first
-`rank` embedding coordinates, not the top-variance ones); a PCA-derived warm
-start using the data's own top directions would be a stronger alternative and
-is not implemented here.
-
-If early stopping never selects an epoch past initialization, W never moved
-and aligned_cosine is identical to raw_cosine. This is now recorded explicitly
-in the JSON via "W_never_left_init" (general: true whenever early stopping's
-best epoch was 0) and "W_is_identity" (specifically true when W_never_left_init
-AND identity_init was used) -- "alignment didn't help" and "training never
-happened" are different claims and must not be conflated.
-
-Run over --checkpoints (default: all five canonical conditions). Each
-checkpoint's default pooling is its own CHECKPOINT_REGISTRY["native_pooling"]
-(part1 was trained with a pooler-output/[CLS]-based readout; meanpool and
-tunedC were trained with mean pooling over all tokens) -- pass --pooling to
-override this for every checkpoint uniformly.
+--rank and --identity_init are independent. They didn't used to be: setting
+--rank silently forced random init, so a rank sweep was really measuring rank
+and init at once. Low rank + identity_init now warm-starts from a truncated
+identity instead of random.
 """
 
 import argparse
@@ -85,9 +52,8 @@ class LinearMap(nn.Module):
         if rank is None:
             self.net = nn.Linear(hidden_size, hidden_size, bias=True)
             if identity_init:
-                # W = I -> cos(Wu, Wv) == cos(u, v) at epoch 0, so the fitted result
-                # is anchored to (and, with correct early stopping, never worse than)
-                # raw cosine on the split used for model selection.
+                # W = I means cos(Wu, Wv) == cos(u, v) at epoch 0, so the fit can't
+                # end up worse than raw cosine on the selection split.
                 with torch.no_grad():
                     self.net.weight.copy_(torch.eye(hidden_size))
                     self.net.bias.zero_()
@@ -97,14 +63,10 @@ class LinearMap(nn.Module):
                 nn.Linear(rank, hidden_size, bias=True),
             )
             if identity_init:
-                # Truncated identity warm start: A selects the first `rank`
-                # coordinates, B places them back into their original slots and
-                # zeros the rest. Every singular value of I is 1 and every
-                # standard basis direction is an equally valid singular vector,
-                # so this is what "truncated SVD of the identity" reduces to --
-                # it privileges the first `rank` embedding dimensions rather
-                # than the data's top-variance directions, which is an
-                # arbitrary but principled (not random) choice.
+                # truncated identity: down picks the first `rank` coords, up puts
+                # them back and zeros the rest. Note this keeps the FIRST rank
+                # dims, not the top-variance ones -- PCA would be better here but
+                # I didn't implement it.
                 down, up = self.net[0], self.net[1]
                 with torch.no_grad():
                     down.weight.zero_()
@@ -119,21 +81,16 @@ class LinearMap(nn.Module):
 
 def train_linear_map(u_fit, v_fit, y_fit, u_val, v_val, y_val, rank, epochs, lr, weight_decay, patience, identity_init):
     """
-    Fits W to minimize MSE((cos(Wu, Wv) + 1) * 2.5, gold) -- the same loss
-    predict_similarity is trained with -- using an internal train/val split
-    for early stopping. STS dev is never touched here.
-
-    Returns (model, best_epoch) where best_epoch is 0 if early stopping never
-    selected an epoch past the initialization (W never left its starting point).
+    Same loss predict_similarity trains with. best_epoch comes back as 0 if
+    early stopping never beat the initialization, i.e. W never moved.
     """
     torch.manual_seed(SEED)
     hidden_size = u_fit.shape[1]
     model = LinearMap(hidden_size, rank=rank, identity_init=identity_init)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
 
-    # Evaluate epoch 0 (the initialization itself) as a candidate too, so early
-    # stopping can never select a fitted W worse than the starting point on the
-    # split used for model selection.
+    # score epoch 0 too, otherwise early stopping could pick something worse
+    # than the starting point
     with torch.no_grad():
         wu0, wv0 = model(u_val), model(v_val)
         pred0 = (F.cosine_similarity(wu0, wv0, dim=-1) + 1) * 2.5
@@ -176,14 +133,9 @@ def train_linear_map(u_fit, v_fit, y_fit, u_val, v_val, y_val, rank, epochs, lr,
 
 def resolve_pooling(tag, args_pooling):
     """
-    If --pooling was not passed, uses this checkpoint's own native pooling
-    (the pooling method its own training actually used, from
-    CHECKPOINT_REGISTRY) rather than defaulting silently to one fixed choice
-    for every checkpoint. part1 was trained with a pooler_output/[CLS]-based
-    readout; meanpool and tunedC were trained with mean pooling over all
-    tokens -- using each checkpoint's own native site is the fair way to ask
-    "can alignment recover this checkpoint's OWN readout," rather than
-    grading every checkpoint against a readout it was never trained for.
+    Default to whatever pooling this checkpoint was actually trained with, so
+    we're asking whether alignment recovers its own readout rather than grading
+    it against one it never saw. part1 used CLS, the rest used mean.
     """
     if args_pooling is not None:
         return args_pooling, "explicit"
@@ -202,8 +154,7 @@ def run_analysis_for_tag(tag, args, device):
     train_rows = load_sentences(args.sts_train, with_labels=True)
     dev_rows = load_sentences(args.sts_dev, with_labels=True)
 
-    # Internal train/val split for early stopping ONLY -- STS dev stays held out
-    # until final evaluation, identical in spirit to residualized_probe_analysis.py.
+    # this split is for early stopping only, dev stays held out
     rng = np.random.RandomState(SEED)
     indices = rng.permutation(len(train_rows))
     val_size = int(len(train_rows) * args.val_fraction)
@@ -245,46 +196,36 @@ def run_analysis_for_tag(tag, args, device):
 
     with torch.no_grad():
         aligned_cos_dev = F.cosine_similarity(W(u_dev), W(v_dev), dim=-1).numpy()
-        # also score on the exact split W was fit on, to directly expose overfitting:
-        # a large train-fit vs. dev gap means the dev number is capacity-limited,
-        # not a ceiling on what a linear readout could achieve.
+        # score on the fit split too -- big gap vs dev means we're overfitting,
+        # not that a linear readout has hit its ceiling
         aligned_cos_fit = F.cosine_similarity(W(u_fit), W(v_fit), dim=-1).numpy()
     aligned_pearson, _ = pearsonr(aligned_cos_dev, y_dev)
     aligned_spearman, _ = spearmanr(aligned_cos_dev, y_dev)
     aligned_fit_pearson, _ = pearsonr(aligned_cos_fit, y_fit.numpy())
     aligned_fit_spearman, _ = spearmanr(aligned_cos_fit, y_fit.numpy())
 
-    # W_never_left_init: early stopping's best epoch was 0, i.e. no epoch ever
-    # beat the initialization on the validation split -- W is still whatever it
-    # started as. W_is_identity: the stronger, specific claim that W is
-    # literally still the identity map (only possible when identity_init=True).
-    # These are separate flags because "training never improved on a random
-    # init" and "W is provably still I" are different findings.
+    # Two different things, don't mix them up: W_never_left_init just means early
+    # stopping picked epoch 0 so W is still at whatever it started as.
+    # W_is_identity is the stronger claim that W is literally still I, which can
+    # only happen with full-rank identity init.
     w_never_left_init = best_epoch == 0
     w_is_identity = bool(w_never_left_init and identity_init_is_exact(args.identity_init, args.rank))
 
     if w_never_left_init:
         if w_is_identity:
-            # Full-rank identity init: W=I exactly reproduces raw cosine, so
-            # "never left init" DOES mean aligned_cosine == raw_cosine here.
+            # W=I reproduces raw cosine exactly, so the two numbers matching here
+            # is expected and doesn't mean "alignment didn't help"
             print(
-                f"[{tag}] WARNING: W_is_identity=True -- early stopping selected epoch 0, "
-                f"and W was initialized to the exact identity, so aligned_cosine == "
-                f"raw_cosine to numerical precision. Do not read this as 'alignment did "
-                f"not help'; the optimizer simply never improved on the identity under "
-                f"this lr/epochs/patience."
+                f"[{tag}] WARNING: W_is_identity=True, epoch 0 won, so aligned == raw "
+                f"cosine. The optimizer just never beat the identity at this "
+                f"lr/epochs/patience."
             )
         else:
-            # Low-rank truncated-identity or random init: the starting W is NOT the
-            # identity, so its cosine differs from raw_cosine even though training
-            # never improved on it -- these two numbers should NOT be expected to match.
+            # starting W isn't the identity here, so aligned != raw is normal
             print(
-                f"[{tag}] WARNING: W_never_left_init=True -- early stopping selected "
-                f"epoch 0. W is still at its (non-identity) initialization; "
-                f"aligned_cosine reflects that starting point, not a fitted map, and is "
-                f"NOT expected to equal raw_cosine. Do not read this as 'a fitted W "
-                f"failed to help'; the optimizer simply never improved on the starting "
-                f"point under this lr/epochs/patience."
+                f"[{tag}] WARNING: W_never_left_init=True, epoch 0 won. W is at its "
+                f"(non-identity) init, so aligned_cosine should NOT be expected to match "
+                f"raw_cosine. Not the same as 'a fitted W failed'."
             )
 
     print(f"[{tag}] Raw cosine (untrained readout):    pearson={raw_pearson:.4f} spearman={raw_spearman:.4f}")
@@ -333,21 +274,15 @@ def run_analysis_for_tag(tag, args, device):
 
 
 def identity_init_is_exact(identity_init, rank):
-    """True only when identity_init produces an EXACT identity map at init --
-    i.e. full rank. The low-rank truncated-identity warm start is a real,
-    non-identity linear map (it zeros out hidden_size - rank dimensions), so
-    W_is_identity should never fire for a low-rank run even if training never
-    moves W."""
+    """Only full rank gives an exact I. The low-rank warm start zeros out
+    hidden_size - rank dims, so it's a real non-identity map and W_is_identity
+    must not fire for it."""
     return bool(identity_init and rank is None)
 
 
 def attach_reference_numbers(results, output_dir, tag):
-    """Pulls the matching cell out of results/residual_probe_{tag}.json (plain
-    probe, residual probe) so this script's number sits in the same table
-    rather than a separate one. The lexical floor is read directly from the
-    canonical results/lexical_baseline.json in run_analysis_for_tag, not from
-    here, so it is never stale relative to a specific checkpoint's residual
-    probe run."""
+    """Copies the matching probe numbers over from residual_probe_{tag}.json so
+    everything ends up in one table."""
     probe_path = os.path.join(output_dir, f"residual_probe_{tag}.json")
     if not os.path.exists(probe_path):
         return results
@@ -423,7 +358,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--checkpoints", type=str, nargs="+", choices=CHECKPOINT_TAGS, default=list(CANONICAL_TAGS),
-        help="Which of the five canonical model conditions to align.",
+        help="which model conditions to align.",
     )
     parser.add_argument("--sts_train", type=str, default="data/sts-similarity-train.csv")
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
