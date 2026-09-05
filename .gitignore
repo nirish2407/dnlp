@@ -44,6 +44,12 @@ dist/
 *.egg-info/
 .eggs/
 
+# LaTeX build artifacts (the card PDFs themselves are tracked)
+AI_Usage_Cards/src/*.aux
+AI_Usage_Cards/src/*.log
+AI_Usage_Cards/src/*.out
+AI_Usage_Cards/src/*.pdf
+
 # Editors and operating systems
 .idea/
 .vscode/

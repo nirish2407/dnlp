@@ -13,21 +13,28 @@ The output filenames must match the links in the top-level `README.md`. Note
 that card 3 gains parentheses when renamed; LaTeX is easier to run on a
 filename without them.
 
-## Building
+Both PDFs are built and committed; this folder is only needed to change them.
 
-Upload this whole `src/` folder to Overleaf (or any TeX Live installation) and
-compile each `.tex` with **pdfLaTeX**. Both files use
-`ai-usage-card-v1.sty` from this folder.
+## Rebuilding
+
+Run pdfLaTeX **twice** in this folder (the second pass settles the `longtable`
+column widths), then copy the results up one level under the names in the table
+above. Any TeX Live installation or Overleaf works; the committed PDFs were
+built with pdfTeX 1.40.29 / TeX Live 2026, the same version that produced the
+other cards in this folder.
 
 ```bash
-pdflatex 3_Quora_Paraphrase_Detection_QQP.tex
-pdflatex 7_Multitask_Classification.tex
+for f in 3_Quora_Paraphrase_Detection_QQP 7_Multitask_Classification; do
+  pdflatex -interaction=nonstopmode "$f.tex"
+  pdflatex -interaction=nonstopmode "$f.tex"
+done
+cp 3_Quora_Paraphrase_Detection_QQP.pdf "../3_Quora_Paraphrase_Detection_(QQP).pdf"
+cp 7_Multitask_Classification.pdf ../7_Multitask_Classification.pdf
 ```
 
-Required packages, all present in a standard TeX Live and on Overleaf:
-`tcolorbox`, `xcolor`, `array`, `longtable`, `ragged2e`, `qrcode`, `hyperref`,
-`geometry`. If `qrcode` is unavailable, delete the `\qrcode[...]{...}` line in
-`ai-usage-card-v1.sty`; nothing else depends on it.
+Beyond a minimal TeX Live, these need installing: `tcolorbox`, `pgf`,
+`environ`, `trimspaces`, `pdfcol`, `tikzfill`, `listings`, `listingsutf8`,
+`qrcode`, `ragged2e`, `everysel`.
 
 ## Why a local `.sty`
 
