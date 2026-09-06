@@ -1368,6 +1368,12 @@ we want them.
 - Williams, A., Nangia, N., and Bowman, S. R. (2018). [A Broad-Coverage
   Challenge Corpus for Sentence Understanding through
   Inference](https://aclanthology.org/N18-1101/). *NAACL 2018*. (MultiNLI.)
+- Young, P., Lai, A., Hodosh, M., and Hockenmaier, J. (2014). [From Image
+  Descriptions to Visual Denotations: New Similarity Metrics for Semantic
+  Inference over Event Descriptions](https://aclanthology.org/Q14-1006/).
+  *Transactions of the Association for Computational Linguistics* 2: 67-78.
+  (Flickr30k, CC BY-SA -- source of SNLI's premise sentences, cited separately
+  per SNLI's own attribution requirement.)
 
 # 3) Quora Paraphrase Detection (QQP)
 
