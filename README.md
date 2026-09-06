@@ -32,11 +32,11 @@ The repository contains our implementations, training and evaluation procedures,
 -   **Group team leader:** Nirish Samant
     
 -   **Group members:**
-    - Ajay Singh Dhillon
-    - Mahmoud Abdellahi (m-mahmoud-mohamed)
-    - Mohammad Hasnain Imtiyazali Sayyed
-    - Nirish Samant
-    - Praveen Babu Geddada
+    - Ajay Singh Dhillon (ajaysingh.dhillon@stud.uni-goettingen.de)
+    - Mahmoud Abdellahi (mahmoud.abdellahi@stud.uni-goettingen.de)
+    - Hasnain Sayyed (m.sayyed@stud.uni-goettingen.de)
+    - Nirish Samant (nirish.samant@stud.uni-goettingen.de)
+    - Praveen Babu Geddada (p.geddada@stud.uni-goettingen.de)
 
 # Group Member Contributions
 
@@ -44,11 +44,11 @@ The repository contains our implementations, training and evaluation procedures,
 
 | **Group Member Name**                          |  **Contribution**                                                                   |
 |:-----------------------------------------------|:------------------------------------------------------------------------------------|
-| **Mohammad Hasnain Imtiyazali Sayyed**         | 1) Sentiment Analysis (SST)                                                         |
-| **Ajay Singh Dhillon**                         | 2) Semantic Textual Similarity (STS)                                                |
-| **Mahmoud Abdellahi** ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 6) BONUS Multitask Classification (SST + QQP + STS) |
-| **Nirish Samant**                              | 4) ETPC BART Paraphrase Type Detection, minBERT Paraphrase Type Detection           |
-| **Praveen Babu Geddada**                       | 5) ETPC BART Paraphrase Type Generation                                             |
+| Hasnain Sayyed ([Hasnain01-hub](https://github.com/Hasnain01-hub)) | 1) Sentiment Analysis (SST) |
+| Ajay Singh Dhillon ([Ajaysdhillon](https://github.com/Ajaysdhillon)) | 2) Semantic Textual Similarity (STS) |
+| Mahmoud Abdellahi ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 7) BONUS Multitask Classification (SST + QQP + STS) |
+| Nirish Samant ([nirish2407](https://github.com/nirish2407)) | 4) ETPC BART Paraphrase Type Detection, 6) minBERT Paraphrase Type Detection |
+| Praveen Babu Geddada ([Gpraveenbabu](https://github.com/Gpraveenbabu)) | 5) ETPC BART Paraphrase Type Generation |
 
 <br>
 
@@ -1045,9 +1045,6 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
 | 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
-ChatGPT said:
-Below is a README-ready section for the class-specific MCC-optimized threshold experiment, following the style of your examples. I have kept the interpretation faithful to the results you provided and avoided claiming an improvement over the original code because the original experiment's numerical results were not provided.
-
 ### 4.5.7) Class-specific MCC-optimized prediction thresholds
 
 **Motivation:** In the baseline, a fixed threshold of 0.5 is used for all 26 paraphrase types when converting the model's predicted probabilities into binary labels. However, the paraphrase types are imbalanced and different classes may produce probability distributions with different characteristics. A threshold of 0.5 may therefore be too high for some rare classes or too low for others. To address this, one prediction threshold is optimized independently for each of the 26 classes. The threshold search is based on the Matthews Correlation Coefficient (MCC), which is the main evaluation metric and is more suitable than accuracy for the imbalanced multi-label classification problem.
@@ -1174,6 +1171,121 @@ Overall, the experiments indicate that **Mean pooling provides the most effectiv
 
 Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
 
+### 4.5.9) Contrastive Learning pretraining
+
+**Motivation:** In the standard classification setup, BART is directly fine-tuned for the 26-class multi-label paraphrase-type classification task. However, the ETPC dataset contains sentence pairs that are known to be paraphrases. These sentence pairs can be used to first teach BART to learn meaningful semantic representations before performing the downstream classification task. Contrastive Learning is therefore introduced as an additional pretraining stage, where the two sentences in each ETPC pair are treated as a positive pair and other sentences in the same batch are treated as negative examples.
+
+The experiment consists of two stages. In **Stage 1**, BART is contrastively pretrained using a symmetric InfoNCE loss with a temperature of **0.05**. The sentence representations are passed through a projection head to obtain 256-dimensional normalized embeddings. In **Stage 2**, only the pretrained BART encoder weights are transferred to the ETPC classification model. The contrastive projection head is discarded, and the BART encoder is fine-tuned for the 26-class multi-label classification task.
+
+Only the **training split** is used for contrastive pretraining to avoid leaking development-set information into the model.
+
+#### Stage 1: Contrastive pretraining
+
+The dataset was split into **2,179 training samples** and **551 development samples**. The contrastive pretraining was performed for **3 epochs** using only the 2,179 training samples.
+
+| Epoch | Contrastive Loss |
+|------:|-----------------:|
+| 1 | 0.0878 |
+| 2 | 0.0084 |
+| 3 | **0.0048** |
+
+The contrastive loss decreased substantially from **0.0878** in Epoch 1 to **0.0048** in Epoch 3. This indicates that the BART encoder was able to learn representations that bring the two sentences from the same paraphrase pair closer together while distinguishing them from other sentences in the batch.
+
+After contrastive pretraining, the pretrained BART encoder weights were transferred to the ETPC classification model. The projection head used for contrastive learning was not transferred.
+
+#### Stage 2: ETPC classification
+
+The contrastively pretrained BART encoder was then fine-tuned for the 26-class multi-label ETPC classification task.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5639 | 0.9049 | 0.0488 | 0.8052 | 0.0930 | New best |
+| 2 | 0.4985 | 0.8997 | 0.2065 | 0.8602 | 0.1528 | New best |
+| 3 | 0.4119 | 0.9201 | 0.5059 | 0.8834 | 0.1942 | New best |
+| 4 | 0.3227 | 0.9382 | 0.6945 | 0.8965 | 0.2030 | New best |
+| 5 | 0.2453 | 0.9553 | 0.7906 | 0.9021 | 0.2067 | New best |
+| 6 | 0.1848 | 0.9695 | 0.8530 | 0.9051 | 0.2055 | No improvement (1/2) |
+| 7 | 0.1424 | 0.9761 | 0.8852 | 0.9073 | **0.2143** | **New best** |
+| 8 | 0.1116 | 0.9811 | 0.9123 | 0.9065 | 0.2056 | No improvement (1/2) |
+| 9 | 0.0936 | 0.9871 | 0.9345 | 0.9086 | 0.2055 | No improvement (2/2) |
+
+Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2143**.
+
+**Final development performance:** Accuracy = **0.907**, MCC = **0.214**.
+
+### 4.5.10) Deeper classification head
+
+**Motivation:** In the baseline, the BART sentence-pair representation is passed directly to a single linear classification layer. A deeper classification head adds additional nonlinear layers between the BART representation and the final multi-label prediction layer. This gives the classifier greater capacity to learn more complex relationships in the sentence-pair representation and may help distinguish between paraphrase types that are difficult to separate using a single linear transformation.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5635 | 0.9060 | 0.0386 | 0.7755 | 0.1065 | New best |
+| 2 | 0.5173 | 0.9072 | 0.0770 | 0.8429 | 0.1394 | New best |
+| 3 | 0.4667 | 0.9129 | 0.2589 | 0.8816 | 0.1726 | New best |
+| 4 | 0.4013 | 0.9230 | 0.4483 | 0.8959 | 0.2011 | New best |
+| 5 | 0.3407 | 0.9313 | 0.5545 | 0.9028 | 0.2368 | New best |
+| 6 | 0.2862 | 0.9426 | 0.6325 | 0.9038 | 0.2373 | New best |
+| 7 | 0.2440 | 0.9515 | 0.7322 | 0.9070 | **0.2519** | **New best** |
+| 8 | 0.2091 | 0.9594 | 0.7757 | 0.9072 | 0.2417 | No improvement (1/2) |
+| 9 | 0.1841 | 0.9639 | 0.8058 | 0.9064 | 0.2390 | No improvement (2/2) |
+
+Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2519**.
+
+**Final development performance:** Dev Accuracy = **0.907**, Dev MCC = **0.252**.
+
+### 4.5.11) Additional Linguistic Features
+
+**Motivation:** BART learns contextual representations directly from the sentence pair, but explicit linguistic information may provide additional signals for paraphrase detection. Six handcrafted linguistic features are therefore extracted from each sentence pair using spaCy and combined with the BART sentence-pair representation before classification.
+
+The six linguistic features are:
+
+1. **Lexical overlap** – Jaccard similarity between the sets of lowercase alphabetic tokens in the two sentences.
+2. **Token difference** – Number of non-shared tokens between the two sentences, normalized by the maximum sentence length.
+3. **Length difference** – Absolute difference in sentence lengths, normalized by the maximum sentence length.
+4. **POS similarity** – Similarity between the Part-of-Speech tag distributions of the two sentences.
+5. **NER overlap** – Jaccard similarity between the named entities in the two sentences, considering both entity text and entity type.
+6. **Dependency relation similarity** – Similarity between the distributions of dependency relations in the two sentences.
+
+The resulting linguistic feature vector has **6 dimensions**. It is then concatenated with the 1024-dimensional BART representation before classification.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|------:|-----:|---------------:|----------:|-------------:|--------:|--------|
+| 1 | 0.5665 | 0.9057 | 0.0123 | 0.7345 | 0.0704 | New best |
+| 2 | 0.5124 | 0.9102 | 0.1244 | 0.8497 | 0.1394 | New best |
+| 3 | 0.4523 | 0.9157 | 0.2911 | 0.8790 | 0.1689 | New best |
+| 4 | 0.3894 | 0.9248 | 0.4270 | 0.8905 | 0.1903 | New best |
+| 5 | 0.3234 | 0.9346 | 0.6148 | 0.8922 | 0.1952 | New best |
+| 6 | 0.2714 | 0.9447 | 0.6938 | 0.9028 | 0.2163 | New best |
+| 7 | 0.2292 | 0.9517 | 0.7559 | 0.9030 | 0.2187 | New best |
+| 8 | 0.1963 | 0.9563 | 0.7814 | 0.9060 | **0.2218** | **New best** |
+| 9 | 0.1764 | 0.9651 | 0.8125 | 0.9074 | 0.2203 | No improvement (1/2) |
+| 10 | 0.1588 | 0.9670 | 0.8193 | 0.9063 | 0.2168 | No improvement (2/2) |
+
+Training was stopped after **10 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 8**, achieving a Dev MCC of **0.2218**.
+
+**Final development performance:** Dev Accuracy = **0.906**, Dev MCC = **0.222**.
+
+### 4.5.12) Asymmetric Loss
+
+**Motivation:** In the previous configuration, `BCEWithLogitsLoss` with class-specific positive weights was used for the highly imbalanced multi-label classification task. Since each example contains only a subset of the 26 paraphrase types, the large number of negative labels can dominate the training signal. Asymmetric Loss (ASL) is introduced to reduce the influence of easy negative examples while retaining the contribution of positive labels. The loss uses asymmetric focusing with `gamma_pos=0.0` and `gamma_neg=4.0`, together with probability clipping of `0.05` for negative labels. Unlike the BCE configuration, the previously calculated `pos_weight` values are not applied when ASL is used.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 0.1098 | 0.5362 | 0.0069 | 0.6397 | 0.0696 | New best |
+| 2 | 0.1031 | 0.5096 | 0.0404 | 0.7773 | 0.1284 | New best |
+| 3 | 0.0978 | 0.5612 | 0.0991 | 0.8599 | 0.1444 | New best |
+| 4 | 0.0915 | 0.6432 | 0.1974 | 0.8843 | 0.1712 | New best |
+| 5 | 0.0824 | 0.7186 | 0.3000 | 0.8933 | 0.1806 | New best |
+| 6 | 0.0712 | 0.7591 | 0.3926 | 0.9005 | 0.1980 | New best |
+| 7 | 0.0615 | 0.7919 | 0.4399 | 0.9012 | 0.2016 | New best |
+| **8** | **0.0533** | **0.8146** | **0.4571** | **0.9023** | **0.2202** | **New best** |
+| 9 | 0.0470 | 0.8315 | 0.4737 | 0.9043 | 0.2164 | No improvement (1/2) |
+| 10 | 0.0432 | 0.8512 | 0.5064 | 0.9049 | 0.2190 | No improvement (2/2) |
+
+Training was stopped after 10 epochs because the Dev MCC did not improve for 2 consecutive epochs. The best model was restored from **Epoch 8**, which achieved a **Dev MCC of 0.2202**.
+
+**Final development performance:** Dev Accuracy = **0.902**, Dev MCC = **0.220**.
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
@@ -1184,9 +1296,9 @@ Because MCC is the primary evaluation metric for this task, **Mean pooling would
 
 # 5) BART Paraphrase Type Generation
 
-# 6) BONUS: Multitask Classification (SST + QQP + STS in one model)
+# 7) BONUS: Multitask Classification (SST + QQP + STS in one model)
 
-## 6.1) Task Description
+## 7.1) Task Description
 
 Appendix D.2 asks for **one model that performs sentiment classification,
 paraphrase detection and semantic textual similarity simultaneously**, and for a
@@ -1205,7 +1317,7 @@ Two questions are asked beyond the required baseline:
    features, a Mixture-of-Experts layer should let the model allocate capacity
    per task instead of sharing one dense pathway.
 
-## 6.2) Training and Execution
+## 7.2) Training and Execution
 
 ```bash
 # Multitask baseline and the sampling study
@@ -1229,9 +1341,9 @@ Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
 same number of optimizer updates for every sampling schedule so that the
 schedule and not the compute budget is what changes. 22 training runs in total.
 
-## 6.3) Baseline Implementation
+## 7.3) Baseline Implementation
 
-### 6.3.1) Model Configuration
+### 7.3.1) Model Configuration
 
 | Component | Setting |
 |---|---|
@@ -1245,7 +1357,7 @@ schedule and not the compute budget is what changes. 22 training runs in total.
 Sentence-pair tasks reuse the QQP cross-encoding, `[CLS] a [SEP] b [SEP]` with
 segment IDs, so QQP and STS see an identical input format.
 
-### 6.3.2) Baseline Results
+### 7.3.2) Baseline Results
 
 | Model | SST acc. | QQP acc. | STS Pearson | Mean |
 |---|---:|---:|---:|---:|
@@ -1254,9 +1366,9 @@ segment IDs, so QQP and STS see an identical input format.
 
 All values are means over the three seeds.
 
-## 6.4) Experiments
+## 7.4) Experiments
 
-### 6.4.1) Does multitask training help at all?
+### 7.4.1) Does multitask training help at all?
 
 **It does not beat three separate models on the mean, and it does not lose
 either.** What it does is *redistribute*:
@@ -1275,7 +1387,7 @@ crowded out.
 The argument for the multitask model is therefore not accuracy. It is that it
 reaches the same mean with **one 109.5M encoder instead of three**.
 
-### 6.4.2) How much should the largest task dominate?
+### 7.4.2) How much should the largest task dominate?
 
 Task `i` is sampled with probability proportional to `n_i^α`. Three canonical
 settings were compared at a fixed update budget.
@@ -1289,7 +1401,7 @@ settings were compared at a fixed update budget.
 non-overlapping distributions. This is the one intervention in the bonus task
 that survives replication, and it is the improvement this section claims.
 
-### 6.4.3) Dense example-level experts (Ma et al., 2018)
+### 7.4.3) Dense example-level experts (Ma et al., 2018)
 
 Four adapters above the pooled representation separate *capacity* from
 *routing*: a single expert, a parameter-matched dense MLP, a shared-gate OMoE,
@@ -1307,7 +1419,7 @@ MMoE beats the parameter-matched dense control by 0.005, which is the claim Ma
 et al. make. Over three seeds, however, its advantage disappears
 (0.7617 ± 0.0039 against 0.7620 ± 0.0002 for the plain shared encoder).
 
-### 6.4.4) Sparse Mixture-of-Experts inside the encoder (negative result)
+### 7.4.4) Sparse Mixture-of-Experts inside the encoder (negative result)
 
 The main architectural work is a **Mixtral-style sparse Mixture-of-Experts
 encoder** in `moe.py`. In the top four encoder layers the dense feed-forward
@@ -1346,7 +1458,7 @@ variant — costs 0.011. **Sparse routing is not free capacity**; what carries t
 result is the pretrained feed-forward weights being replicated into every
 expert.
 
-### 6.4.5) The load-balancing loss decides whether experts specialise
+### 7.4.5) The load-balancing loss decides whether experts specialise
 
 The Switch Transformer auxiliary loss exists for systems reasons: it keeps
 expert-parallel training inside a fixed per-expert capacity. This
@@ -1382,7 +1494,7 @@ The router does **not** separate the three tasks. It separates
 elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 0.004, indistinguishable from noise.
 
-## 6.5) Summary of All Experiments
+## 7.5) Summary of All Experiments
 
 | Experiment | Configuration | Mean ± SD | Seeds |
 |---|---|---:|---:|
@@ -1402,7 +1514,7 @@ elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 | Sparse MoE, random init | | 0.7579 | 1 |
 | Sparse MoE, split init | | 0.7507 | 1 |
 
-## 6.6) Results
+## 7.6) Results
 
 | **BONUS D.2 — multitask SST + QQP + STS** | **SST acc.** | **QQP acc.** | **STS Pearson** | **Mean** |
 |---|---:|---:|---:|---:|
@@ -1420,7 +1532,7 @@ contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
 study are in [`docs/bonus-d2-multitask.md`](docs/bonus-d2-multitask.md#results).
 
-## 6.7) Visualizations
+## 7.7) Visualizations
 
 The same six configurations plotted **per seed** rather than averaged. Each
 line is one seed:
@@ -1475,7 +1587,7 @@ The contrast between this plot and the per-seed plot above is the summary of the
 bonus task — **the intervention has a large, reproducible effect on the
 mechanism and no resolvable effect on the metric.**
 
-## 6.8) Analysis
+## 7.8) Analysis
 
 Both starting expectations were wrong, and finding that out required
 replication rather than a better model.
@@ -1507,7 +1619,7 @@ That is the most transferable finding here: **at this scale the standard
 sparse-MoE recipe changes what the model *does* without changing what it
 *scores*.**
 
-## 6.9) References
+## 7.9) References
 
 - Liu et al. (2019), [Multi-Task Deep Neural Networks for Natural Language Understanding](https://aclanthology.org/P19-1441/).
 - Ma et al. (2018), [Modeling Task Relationships in Multi-task Learning with Multi-gate Mixture-of-Experts](https://doi.org/10.1145/3219819.3220007).
@@ -1524,19 +1636,19 @@ Artificial intelligence assisted the development of this project. The
 disclosure framework is [AI Usage Cards](https://ai-cards.org/); the
 group publishes the project-specific card and links it here.
 
-📄 **[1) Sentiment Analysis (SST)](./AI_Usage_Cards/1_Sentiment_Analysis_(SST).pdf)**
+📄 **[1) Sentiment Analysis (SST) - Hasnain Sayyed](./AI_Usage_Cards/1_Sentiment_Analysis_(SST).pdf)**
 
-📄 **[2) Semantic Textual Similarity (STS)](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
+📄 **[2) Semantic Textual Similarity (STS) - Ajay Singh Dhillon](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
 
-📄 **[3) Quora Paraphrase Detection (QQP)](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
+📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
 
-📄 **[4) BART Paraphrase Type Detection](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
+📄 **[4) BART Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
 
-📄 **[5) BART Paraphrase Type Generation](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
+📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
 
-📄 **[6) minBERT Paraphrase Type Detection](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
+📄 **[6) minBERT Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
 
-📄 **[7) Multitask Classification (SST + QQP + STS)](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
+📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
 
 **What AI was used for:** assistance with writing code and with writing
 documentation. Each card above records the categories for its own task.
@@ -1546,7 +1658,7 @@ official test labels, did not select any model using the official test split,
 and did not edit prediction values by hand.
 
 Each member remains responsible for the code and claims in their own section,
-and completes their own declaration above before submission.
+and completes their own declaration above.
 
 # Acknowledgement
 
