@@ -14,8 +14,6 @@ import ast
 from sklearn.model_selection import train_test_split
 from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit
 
-TQDM_DISABLE = False
-
 class BartSentenceEncoder(nn.Module):
     """
     BART encoder used for contrastive sentence representation learning.
@@ -252,7 +250,7 @@ def transform_contrastive_data(dataset, max_length=256):
         shuffle=True
     )
 
-def train_contrastive(model, train_data, device, epochs=3, lr=1e-5, temperature=0.05):
+def train_contrastive(model, train_data, device, epochs=3, lr=1e-5, temperature=0.05, disable_tqdm=False):
     """
     Contrastively pretrain BART using ETPC sentence pairs.
 
@@ -286,7 +284,7 @@ def train_contrastive(model, train_data, device, epochs=3, lr=1e-5, temperature=
         progress = tqdm(
             train_data,
             desc=f"Contrastive Epoch {epoch + 1}/{epochs}",
-            disable=TQDM_DISABLE
+            disable=disable_tqdm
         )
 
         for batch in progress:

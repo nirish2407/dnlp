@@ -15,8 +15,6 @@ from sklearn.model_selection import train_test_split
 from iterstrat.ml_stratifiers import MultilabelStratifiedShuffleSplit
 from bart_detection_contrastive_learning import *
 
-TQDM_DISABLE = False
-
 class BartWithClassifier(nn.Module):
     def __init__(self, num_labels=26, dropout=0.2, pooling="mean", classifier_hidden_size=1024):
         super(BartWithClassifier, self).__init__()
@@ -554,7 +552,8 @@ def train_model(model,
     warmup_ratio,
     gamma_neg,
     gamma_pos,
-    clip):
+    clip,
+    disable_tqdm=False):
     """
     Train the model with early stopping based on development Macro MCC.
 
@@ -623,7 +622,7 @@ def train_model(model,
 
         # Iterate through every mini-batch in the training dataset.
         # tqdm provides a progress bar during training.
-        for batch in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", disable=TQDM_DISABLE):
+        for batch in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", disable=disable_tqdm):
 
             # Unpack the batch into input tensors and target labels.            
             input_ids, attention_mask, labels = batch
@@ -758,7 +757,7 @@ def train_model(model,
     # or used to generate predictions on the test dataset.
     return model
 
-def test_model(model, test_data, test_ids, device, thresholds):
+def test_model(model, test_data, test_ids, device, thresholds, disable_tqdm=False):
     """
     Test the model. Predict the paraphrase types for the given sentences and return the results in form of
     a Pandas dataframe with the columns 'id' and 'Predicted_Paraphrase_Types'.
@@ -784,7 +783,7 @@ def test_model(model, test_data, test_ids, device, thresholds):
 
         # Iterate through every batch in the test dataset.
         # tqdm displays a progress bar while processing the batches.
-        for batch in tqdm(test_data, desc="Testing", disable=TQDM_DISABLE):
+        for batch in tqdm(test_data, desc="Testing", disable=disable_tqdm):
             
             # Each batch from the test set contains only the model inputs.
             # Unlike the training set, no labels are available.
@@ -927,6 +926,13 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=11711)
     parser.add_argument("--use_gpu", action="store_true")
+
+    parser.add_argument(
+        "--disable_tqdm",
+        action="store_true",
+        default=False,
+        help="Disable tqdm progress bars"
+    )
 
     # ------------------------------------------------------------
     # Training hyperparameters
@@ -1134,7 +1140,8 @@ def finetune_paraphrase_detection(args):
             device=device,
             epochs=3,
             lr=1e-5,
-            temperature=0.05
+            temperature=0.05,
+            disable_tqdm=args.disable_tqdm
         )
 
         # ------------------------------------------------------------
@@ -1228,7 +1235,8 @@ def finetune_paraphrase_detection(args):
         warmup_ratio=args.warmup_ratio,
         gamma_pos=args.asl_gamma_pos,
         gamma_neg=args.asl_gamma_neg,
-        clip=args.asl_clip
+        clip=args.asl_clip,
+        disable_tqdm=args.disable_tqdm
     )
 
     print("Training finished.")
@@ -1276,7 +1284,7 @@ def finetune_paraphrase_detection(args):
     # ------------------------------------------------------------
 
     test_ids = test_dataset["id"]
-    test_results = test_model(model, test_data, test_ids, device, thresholds=optimal_thresholds)
+    test_results = test_model(model, test_data, test_ids, device, thresholds=optimal_thresholds, disable_tqdm=args.disable_tqdm)
     test_results.to_csv("predictions/bart/etpc-paraphrase-detection-test-output.csv", index=False)
 
 if __name__ == "__main__":
