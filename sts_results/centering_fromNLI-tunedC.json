@@ -1,0 +1,12 @@
+{
+  "checkpoint": "models/finetune-6-1e-05-sts-fromNLI-tunedC.pt",
+  "pooling": "mean",
+  "raw_pearson": 0.7144269745450118,
+  "raw_spearman": 0.7198365472791043,
+  "centered_pearson": 0.7108470063660415,
+  "centered_spearman": 0.7171964311710942,
+  "delta_pearson": -0.0035799681789703275,
+  "used_centered": false,
+  "num_train_sentences": 11438,
+  "num_dev_pairs": 1430
+}

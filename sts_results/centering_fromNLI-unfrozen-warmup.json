@@ -1,0 +1,12 @@
+{
+  "checkpoint": "models/finetune-4-5e-06-sts-fromNLI-unfrozen-warmup.pt",
+  "pooling": "mean",
+  "raw_pearson": 0.7431696114507588,
+  "raw_spearman": 0.7456680284081181,
+  "centered_pearson": 0.734435777066284,
+  "centered_spearman": 0.7382310978023554,
+  "delta_pearson": -0.008733834384474726,
+  "used_centered": false,
+  "num_train_sentences": 11438,
+  "num_dev_pairs": 1430
+}

@@ -1,0 +1,22 @@
+{
+  "metadata": {
+    "num_examples": 1430,
+    "canonical_variant": "content_word",
+    "canonical_pearson": 0.661863483360235,
+    "canonical_spearman": 0.6703173794870896
+  },
+  "variants": {
+    "plain": {
+      "pearson": 0.5550471430464208,
+      "spearman": 0.5524728536595468
+    },
+    "punct_stripped": {
+      "pearson": 0.5763255250832025,
+      "spearman": 0.5759173605259369
+    },
+    "content_word": {
+      "pearson": 0.661863483360235,
+      "spearman": 0.6703173794870896
+    }
+  }
+}

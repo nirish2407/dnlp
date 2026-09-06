@@ -1,0 +1,99 @@
+{
+  "metadata": {
+    "tag": "part1",
+    "checkpoint_path": "models/finetune-10-1e-05-sts.pt",
+    "readout": "pooler_output (CLS -> dense -> tanh); dev pearson 0.4636",
+    "pooling_used": "mean_no_special",
+    "num_examples": 1430,
+    "headline_pearson": 0.6870145912586396,
+    "headline_spearman": 0.6546723968216488,
+    "lexical_floor_pearson": 0.661863483360235,
+    "lexical_floor_spearman": 0.6703173794870896
+  },
+  "per_layer": [
+    {
+      "layer": 1,
+      "cos_vs_gold_pearson": 0.6147957908338526,
+      "cos_vs_gold_spearman": 0.5996177323225802,
+      "cos_vs_lexical_pearson": 0.7460005136052287,
+      "cos_vs_lexical_spearman": 0.7987172010592235
+    },
+    {
+      "layer": 2,
+      "cos_vs_gold_pearson": 0.5949606565145606,
+      "cos_vs_gold_spearman": 0.5862411021297514,
+      "cos_vs_lexical_pearson": 0.7178997844339827,
+      "cos_vs_lexical_spearman": 0.775153300313712
+    },
+    {
+      "layer": 3,
+      "cos_vs_gold_pearson": 0.5730036772086187,
+      "cos_vs_gold_spearman": 0.5677535522101651,
+      "cos_vs_lexical_pearson": 0.6978279640454947,
+      "cos_vs_lexical_spearman": 0.7502480447112518
+    },
+    {
+      "layer": 4,
+      "cos_vs_gold_pearson": 0.5607419087216008,
+      "cos_vs_gold_spearman": 0.5533842510098436,
+      "cos_vs_lexical_pearson": 0.6769117856091484,
+      "cos_vs_lexical_spearman": 0.7250638974077775
+    },
+    {
+      "layer": 5,
+      "cos_vs_gold_pearson": 0.5750340136513824,
+      "cos_vs_gold_spearman": 0.5645038554977272,
+      "cos_vs_lexical_pearson": 0.6861103294019046,
+      "cos_vs_lexical_spearman": 0.7306358134304651
+    },
+    {
+      "layer": 6,
+      "cos_vs_gold_pearson": 0.5837798525738898,
+      "cos_vs_gold_spearman": 0.5679221641611422,
+      "cos_vs_lexical_pearson": 0.6919780463647593,
+      "cos_vs_lexical_spearman": 0.7309916360239653
+    },
+    {
+      "layer": 7,
+      "cos_vs_gold_pearson": 0.6070933636101475,
+      "cos_vs_gold_spearman": 0.586838213818286,
+      "cos_vs_lexical_pearson": 0.70416252385,
+      "cos_vs_lexical_spearman": 0.7390071103658786
+    },
+    {
+      "layer": 8,
+      "cos_vs_gold_pearson": 0.6234020644501888,
+      "cos_vs_gold_spearman": 0.6020438412275899,
+      "cos_vs_lexical_pearson": 0.70268868450261,
+      "cos_vs_lexical_spearman": 0.7415924819355081
+    },
+    {
+      "layer": 9,
+      "cos_vs_gold_pearson": 0.6227941513847802,
+      "cos_vs_gold_spearman": 0.5997918367493958,
+      "cos_vs_lexical_pearson": 0.688017145561522,
+      "cos_vs_lexical_spearman": 0.7300101793740481
+    },
+    {
+      "layer": 10,
+      "cos_vs_gold_pearson": 0.660828543021537,
+      "cos_vs_gold_spearman": 0.6332179643386084,
+      "cos_vs_lexical_pearson": 0.6863208076357848,
+      "cos_vs_lexical_spearman": 0.733831763815322
+    },
+    {
+      "layer": 11,
+      "cos_vs_gold_pearson": 0.6870145912586396,
+      "cos_vs_gold_spearman": 0.6546723968216488,
+      "cos_vs_lexical_pearson": 0.6702783301044559,
+      "cos_vs_lexical_spearman": 0.723722051491039
+    },
+    {
+      "layer": 12,
+      "cos_vs_gold_pearson": 0.6892442101056209,
+      "cos_vs_gold_spearman": 0.6542705375295165,
+      "cos_vs_lexical_pearson": 0.6699944006207078,
+      "cos_vs_lexical_spearman": 0.7128089406279818
+    }
+  ]
+}

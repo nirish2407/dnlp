@@ -1,0 +1,12 @@
+{
+  "checkpoint": "models/finetune-4-5e-06-sts-control-newrecipe.pt",
+  "pooling": "mean",
+  "raw_pearson": 0.7021538243061147,
+  "raw_spearman": 0.6818507441403606,
+  "centered_pearson": 0.7069650345757625,
+  "centered_spearman": 0.6861413056608623,
+  "delta_pearson": 0.004811210269647814,
+  "used_centered": true,
+  "num_train_sentences": 11438,
+  "num_dev_pairs": 1430
+}

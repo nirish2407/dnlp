@@ -1,0 +1,12 @@
+{
+  "checkpoint": "models/finetune-6-1e-05-sts-tunedA.pt",
+  "pooling": "mean",
+  "raw_pearson": 0.6956446200557556,
+  "raw_spearman": 0.6876045615459127,
+  "centered_pearson": 0.6996828072545667,
+  "centered_spearman": 0.6913828037051938,
+  "delta_pearson": 0.004038187198811105,
+  "used_centered": true,
+  "num_train_sentences": 11438,
+  "num_dev_pairs": 1430
+}

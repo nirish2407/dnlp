@@ -1,0 +1,15 @@
+{
+  "layer": 12,
+  "pooling": "cls",
+  "rank": 256,
+  "identity_init": false,
+  "raw_cosine_pearson": 0.4275974526053011,
+  "raw_cosine_spearman": 0.4342022988967189,
+  "aligned_cosine_pearson": 0.41774373163936107,
+  "aligned_cosine_spearman": 0.42764721201760164,
+  "aligned_cosine_train_fit_spearman": 0.4526090445613495,
+  "overfitting_gap": 0.02496183254374784,
+  "plain_probe_spearman": 0.5803553118488274,
+  "residual_probe_spearman": 0.20116164639506687,
+  "lexical_floor_spearman": 0.6703173794870896
+}

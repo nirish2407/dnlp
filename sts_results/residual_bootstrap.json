@@ -1,0 +1,122 @@
+{
+  "residual": {
+    "cell": "layer12_mean_no_special",
+    "conditions": {
+      "random_init": {
+        "estimate": 0.20024748848556365,
+        "ci_low": 0.14899078253678597,
+        "ci_high": 0.2495301824216097
+      },
+      "pretrained": {
+        "estimate": 0.3613698478200771,
+        "ci_low": 0.3142181150088475,
+        "ci_high": 0.40744337577594913
+      },
+      "part1": {
+        "estimate": 0.36388589090560747,
+        "ci_low": 0.31757485342246455,
+        "ci_high": 0.41017874235280366
+      },
+      "meanpool": {
+        "estimate": 0.30528196063527246,
+        "ci_low": 0.2562389464566181,
+        "ci_high": 0.3534534480227759
+      },
+      "tunedC": {
+        "estimate": 0.3844517630694893,
+        "ci_low": 0.33832005776814783,
+        "ci_high": 0.43019067752763646
+      }
+    },
+    "paired_differences": {
+      "random_init_minus_pretrained": {
+        "delta": -0.16112235933451344,
+        "ci_low": -0.21633452997048314,
+        "ci_high": -0.10769464680960993,
+        "excludes_zero": true
+      },
+      "part1_minus_pretrained": {
+        "delta": 0.002516043085530384,
+        "ci_low": -0.035332157632071544,
+        "ci_high": 0.040078317512073636,
+        "excludes_zero": false
+      },
+      "meanpool_minus_pretrained": {
+        "delta": -0.05608788718480462,
+        "ci_low": -0.09914485120370992,
+        "ci_high": -0.013335511180379286,
+        "excludes_zero": true
+      },
+      "tunedC_minus_pretrained": {
+        "delta": 0.02308191524941222,
+        "ci_low": -0.02185723955061773,
+        "ci_high": 0.06843079781120961,
+        "excludes_zero": false
+      }
+    }
+  },
+  "cos_lexical": {
+    "cell": "layer12_mean_no_special",
+    "conditions": {
+      "random_init": {
+        "estimate": 0.6004331854997307,
+        "ci_low": 0.5647158455115902,
+        "ci_high": 0.6326316533917529
+      },
+      "pretrained": {
+        "estimate": 0.6499525886151616,
+        "ci_low": 0.6169568684563221,
+        "ci_high": 0.680014355857069
+      },
+      "part1": {
+        "estimate": 0.7128089406279818,
+        "ci_low": 0.6848116448509903,
+        "ci_high": 0.7386316073169301
+      },
+      "meanpool": {
+        "estimate": 0.7130265108091284,
+        "ci_low": 0.684080128742815,
+        "ci_high": 0.7389823098941085
+      },
+      "tunedC": {
+        "estimate": 0.7047101022315173,
+        "ci_low": 0.675012384351914,
+        "ci_high": 0.731805798196288
+      }
+    },
+    "paired_differences": {
+      "random_init_minus_pretrained": {
+        "delta": -0.049519403115430904,
+        "ci_low": -0.0834488950434787,
+        "ci_high": -0.016596968599708602,
+        "excludes_zero": true
+      },
+      "part1_minus_pretrained": {
+        "delta": 0.06285635201282025,
+        "ci_low": 0.03796277914294364,
+        "ci_high": 0.08825623809131919,
+        "excludes_zero": true
+      },
+      "meanpool_minus_pretrained": {
+        "delta": 0.06307392219396679,
+        "ci_low": 0.03436797100761771,
+        "ci_high": 0.0922839775524746,
+        "excludes_zero": true
+      },
+      "tunedC_minus_pretrained": {
+        "delta": 0.054757513616355724,
+        "ci_low": 0.025844119767192832,
+        "ci_high": 0.08464407111135334,
+        "excludes_zero": true
+      }
+    }
+  },
+  "_meta": {
+    "n_boot": 10000,
+    "seed": 11711,
+    "alpha": 0.05,
+    "baseline": "pretrained",
+    "cell": "layer12_mean_no_special",
+    "scope": "resamples dev examples with probe fits held fixed; does NOT capture probe-refit, training-seed, or checkpoint-selection variance"
+  }
+}
