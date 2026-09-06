@@ -40,7 +40,52 @@ def seed_everything(seed=11711):
 
 BERT_HIDDEN_SIZE = 768
 N_SENTIMENT_CLASSES = 5
+N_PARAPHRASE_TYPES = 26
 
+# ETPC uses labels 1..31, but these five IDs are not used for detection.
+ETPC_UNUSED_TYPES = {12, 19, 20, 23, 27}
+ETPC_ACTIVE_TYPES = [i for i in range(1, 32) if i not in ETPC_UNUSED_TYPES]
+ETPC_TYPE_TO_INDEX = {label: idx for idx, label in enumerate(ETPC_ACTIVE_TYPES)}
+
+def etpc_labels_to_binary(labels):
+    """Convert ETPC paraphrase-type labels to a 26-dimensional multi-hot vector."""
+    if labels is None:
+        return [0.0] * N_PARAPHRASE_TYPES
+
+    # load_multitask_data may return labels as a list, number, or a string.
+    if isinstance(labels, torch.Tensor):
+        labels = labels.detach().cpu().tolist()
+
+    if isinstance(labels, str):
+        labels = [int(x) for x in re.findall(r"\d+", labels)]
+    elif isinstance(labels, (int, np.integer)):
+        labels = [int(labels)]
+    elif isinstance(labels, (float, np.floating)):
+        labels = [int(labels)]
+    else:
+        labels = list(labels)
+
+    # If it is already a 26-dimensional binary vector, keep it.
+    if len(labels) == N_PARAPHRASE_TYPES and all(float(x) in (0.0, 1.0) for x in labels):
+        return [float(x) for x in labels]
+
+    binary = [0.0] * N_PARAPHRASE_TYPES
+    for label in labels:
+        label = int(label)
+        if label in ETPC_TYPE_TO_INDEX:
+            binary[ETPC_TYPE_TO_INDEX[label]] = 1.0
+    return binary
+
+def binarize_etpc_dataset(dataset):
+    """Replace the label field (index 2) of each ETPC example by a 26-way multi-hot label."""
+    converted = []
+    for example in dataset:
+        example = list(example)
+        if len(example) < 3:
+            raise ValueError(f"Unexpected ETPC example format: {example}")
+        example[2] = etpc_labels_to_binary(example[2])
+        converted.append(tuple(example))
+    return converted
 
 class MultitaskBERT(nn.Module):
     """
@@ -73,6 +118,15 @@ class MultitaskBERT(nn.Module):
         self.dropout = nn.Dropout(config.hidden_dropout_prob)
         # SST — 5-class sentiment classifier on top of [CLS] token (768-dim)
         self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
+
+        # The ETPC task compares two BERT sentence representations.  Besides the
+        # two embeddings, |h1-h2| and h1*h2 provide simple interaction features.
+        self.paraphrase_type_classifier = nn.Sequential(
+            nn.Linear(4 * config.hidden_size, 1024),
+            nn.ReLU(),
+            nn.Dropout(config.hidden_dropout_prob),
+            nn.Linear(1024, N_PARAPHRASE_TYPES)
+        )
 
     def forward(self, input_ids, attention_mask):
         """Takes a batch of sentences and produces embeddings for them."""
@@ -136,9 +190,17 @@ class MultitaskBERT(nn.Module):
         during evaluation, and handled as a logit by the appropriate loss function.
         Dataset: ETPC
         """
-        ### TODO
-        raise NotImplementedError
 
+        h1 = self.forward(input_ids_1, attention_mask_1)
+        h2 = self.forward(input_ids_2, attention_mask_2)
+
+        pair_embedding = torch.cat(
+            [h1, h2, torch.abs(h1 - h2), h1 * h2], dim=-1
+        )
+
+        pair_embedding = self.dropout(pair_embedding)
+
+        return self.paraphrase_type_classifier(pair_embedding)
 
 def save_model(model, optimizer, args, config, filepath):
     save_info = {
@@ -228,6 +290,26 @@ def train_multitask(args):
         quora_dev_dataloader = DataLoader(
             quora_dev_data, shuffle=False, batch_size=args.batch_size,
             collate_fn=quora_dev_data.collate_fn,
+        )
+
+    if args.task == "etpc" or args.task == "multitask":
+        etpc_train_data = binarize_etpc_dataset(etpc_train_data)
+        etpc_dev_data = binarize_etpc_dataset(etpc_dev_data)
+
+        etpc_train_data = SentencePairDataset(etpc_train_data, args)
+        etpc_dev_data = SentencePairDataset(etpc_dev_data, args)
+
+        etpc_train_dataloader = DataLoader(
+            etpc_train_data,
+            shuffle=True,
+            batch_size=args.batch_size,
+            collate_fn=etpc_train_data.collate_fn,
+        )
+        etpc_dev_dataloader = DataLoader(
+            etpc_dev_data,
+            shuffle=False,
+            batch_size=args.batch_size,
+            collate_fn=etpc_dev_data.collate_fn,
         )
 
     # Model config
@@ -339,8 +421,32 @@ def train_multitask(args):
 
         if args.task == "etpc" or args.task == "multitask":
             # Trains the model on the etpc dataset
-            ### TODO - teammate implements this
-            pass
+
+            # ETPC is multi-label classification: one sentence pair can have
+            # several paraphrase types at the same time.
+            for batch in tqdm(etpc_train_dataloader, desc=f"train-etpc-{epoch+1:02}", disable=TQDM_DISABLE,):
+
+                b_ids_1 = batch["token_ids_1"].to(device)
+                b_mask_1 = batch["attention_mask_1"].to(device)
+                b_ids_2 = batch["token_ids_2"].to(device)
+                b_mask_2 = batch["attention_mask_2"].to(device)
+                b_labels = batch["labels"].to(device).float()
+
+                optimizer.zero_grad()
+
+                logits = model.predict_paraphrase_types(
+                    b_ids_1, b_mask_1, b_ids_2, b_mask_2
+                )
+
+                loss = F.binary_cross_entropy_with_logits(logits, b_labels)
+
+                loss.backward()
+
+                optimizer.step()
+
+                train_loss += loss.item()
+
+                num_batches += 1
 
         train_loss = train_loss / num_batches
 
@@ -442,8 +548,8 @@ def get_args():
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
     parser.add_argument("--sts_test", type=str, default="data/sts-similarity-test-student.csv")
 
-    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-train.csv")
-    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-dev.csv")
+    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-minBert-split-train.csv")
+    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-minBert-split-dev.csv")
     parser.add_argument(
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
