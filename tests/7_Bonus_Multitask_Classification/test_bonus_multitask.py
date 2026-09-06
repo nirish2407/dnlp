@@ -1,23 +1,22 @@
 """Unit tests for the Bonus Task D.2 schedules, adapters, and model wiring."""
 
-import importlib
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 import torch
 
-# Imported by name: the analysis package is prefixed with its README section
-# number, which is not a valid Python identifier.
-source_paths = importlib.import_module(
-    "analysis.7_Bonus_Multitask_Classification.multitask_final_inference"
-).source_paths
+from tests.report_tables import BONUS_TASK, load_task_module
 from bert import BertModel
 from config import BertConfig
 from evaluation import _task_enabled
 from moe import PostEncoderRouter, iter_moe_blocks
 from multitask_classifier import MultitaskBERT
 from multitask_training import build_epoch_schedule
+
+source_paths = load_task_module(
+    BONUS_TASK, "multitask_final_inference"
+).source_paths
 
 
 class _Dataset:

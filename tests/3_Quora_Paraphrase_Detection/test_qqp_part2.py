@@ -1,6 +1,5 @@
 """Unit tests for the QQP Part 2 objectives, ensembling, and submission rules."""
 
-import importlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,16 +7,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-# The analysis packages are named after their README section number, which is
-# not a valid Python identifier, so they are imported by name rather than with
-# an import statement.
-_ensemble = importlib.import_module(
-    "analysis.3_Quora_Paraphrase_Detection.qqp_ensemble"
-)
-cross_fitted_selection = _ensemble.cross_fitted_selection
-greedy_ensemble = _ensemble.greedy_ensemble
-optimal_threshold = _ensemble.optimal_threshold
-paired_bootstrap = _ensemble.paired_bootstrap
+from tests.report_tables import QQP_TASK, load_task_module
 from multitask_training import (
     binary_rdrop_loss,
     load_paws_train,
@@ -25,6 +15,12 @@ from multitask_training import (
     symmetric_bernoulli_kl,
 )
 from prepare_submit import validate_prediction
+
+_ensemble = load_task_module(QQP_TASK, "qqp_ensemble")
+cross_fitted_selection = _ensemble.cross_fitted_selection
+greedy_ensemble = _ensemble.greedy_ensemble
+optimal_threshold = _ensemble.optimal_threshold
+paired_bootstrap = _ensemble.paired_bootstrap
 
 
 class RegularizerTests(unittest.TestCase):

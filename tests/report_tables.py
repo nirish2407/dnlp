@@ -8,9 +8,11 @@ that task's `analysis/<n>_<Task_Name>/diag/` directory, at the precision the
 table is written to.
 """
 
+import importlib.util
 import json
 import os
 import re
+import sys
 import unittest
 
 
@@ -23,6 +25,29 @@ BONUS_TASK = "7_Bonus_Multitask_Classification"
 # Half of the last printed digit: the largest error pure rounding can produce.
 # The small slack absorbs binary floating-point representation of exact halves.
 TOLERANCE = 0.0005 + 1e-9
+
+
+_LOADED = {}
+
+
+def load_task_module(task, name):
+    """Load `analysis/<task>/<name>.py` and return it as a module.
+
+    The task directories are named after their README section, so they start
+    with a digit and are deliberately *not* Python packages: such a name can
+    never be reached by an import statement. They hold runnable scripts, which
+    the SLURM launchers invoke by path, so the tests load them by path too.
+    """
+    if (task, name) not in _LOADED:
+        path = os.path.join(ANALYSIS, task, name + ".py")
+        if not os.path.exists(path):
+            raise FileNotFoundError(path)
+        spec = importlib.util.spec_from_file_location(f"{task}.{name}", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _LOADED[(task, name)] = module
+    return _LOADED[(task, name)]
 
 
 def diag_dir(task):

@@ -128,7 +128,8 @@ Work is grouped by task. Each task owns a directory of the same name under
 ├── tests/                          focused regression tests
 │   ├── 3_Quora_Paraphrase_Detection/
 │   ├── 7_Bonus_Multitask_Classification/
-│   └── report_tables.py            shared README-table checking helpers
+│   ├── report_tables.py            shared README-table checking helpers
+│   └── test_repository_layout.py   per-task layout invariants
 ├── bert.py                         minBERT encoder
 ├── moe.py                          sparse Mixture-of-Experts layers
 ├── multitask_classifier.py         task heads, routing architectures, CLI

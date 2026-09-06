@@ -10,7 +10,13 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# This file lives at analysis/<n>_<Task_Name>/, so the repository root is
+# three levels up. Getting this wrong silently imports the installed
+# `datasets` package instead of the project's datasets.py.
+_REPO_ROOT = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+)
+sys.path.insert(0, _REPO_ROOT)
 
 from datasets import (  # noqa: E402
     SentenceClassificationDataset,

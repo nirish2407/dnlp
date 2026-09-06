@@ -54,16 +54,33 @@ Anything genuinely shared stays at the top of its directory:
 `docs/repository-guide.md`, `docs/task-report-template.md`,
 `scripts/shared/` and `tests/report_tables.py`.
 
-Because a directory name beginning with a digit is not a valid Python
-identifier, modules inside `analysis/<n>_<Task_Name>/` cannot be reached with an
-`import` statement. Tests import them by name instead:
+### Why the analysis task directories are not Python packages
+
+A directory name beginning with a digit is not a valid Python identifier, so
+`analysis/<n>_<Task_Name>/` could never be reached by an `import` statement.
+Rather than work around that, these directories are deliberately **not**
+packages: they hold runnable programs, which the SLURM launchers invoke by
+path. Tests load them the same way:
 
 ```python
-importlib.import_module("analysis.3_Quora_Paraphrase_Detection.qqp_ensemble")
+from tests.report_tables import QQP_TASK, load_task_module
+
+qqp_ensemble = load_task_module(QQP_TASK, "qqp_ensemble")
 ```
 
-Running a module as a script by path is unaffected, which is what the SLURM
-launchers do.
+`tests/<n>_<Task_Name>/` *are* packages, because `unittest discover` requires
+an `__init__.py`; discovery imports them by string, which digits do not break.
+
+Two consequences worth knowing before moving anything again:
+
+- Each analysis program puts the repository root on `sys.path` itself, computed
+  as three levels above its own file. If a program moves to a different depth
+  and that expression is not updated, `from datasets import ...` silently
+  resolves to the installed Hugging Face `datasets` package instead of the
+  project's `datasets.py`. `tests/test_repository_layout.py` pins this.
+- `unittest` runs with the repository root already on `sys.path`, so it will
+  *not* reproduce that failure. Check a program by running it directly from
+  another directory.
 
 ## Shared core modules
 
