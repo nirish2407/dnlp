@@ -46,8 +46,8 @@ The repository contains our implementations, training and evaluation procedures,
 |:-----------------------------------------------|:------------------------------------------------------------------------------------|
 | Hasnain Sayyed ([Hasnain01-hub](https://github.com/Hasnain01-hub)) | 1) Sentiment Analysis (SST) |
 | Ajay Singh Dhillon ([Ajaysdhillon](https://github.com/Ajaysdhillon)) | 2) Semantic Textual Similarity (STS) |
-| Mahmoud Abdellahi ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 7) BONUS Multitask Classification (SST + QQP + STS) |
-| Nirish Samant ([nirish2407](https://github.com/nirish2407)) | 4) ETPC BART Paraphrase Type Detection, 6) minBERT Paraphrase Type Detection |
+| Mahmoud Abdellahi ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 7) BONUS D.2 Multitask Classification (SST + QQP + STS) |
+| Nirish Samant ([nirish2407](https://github.com/nirish2407)) | 4) ETPC BART Paraphrase Type Detection, 6) BONUS D.1 minBERT Paraphrase Type Detection |
 | Praveen Babu Geddada ([Gpraveenbabu](https://github.com/Gpraveenbabu)) | 5) ETPC BART Paraphrase Type Generation |
 
 <br>
@@ -1321,7 +1321,25 @@ Training was stopped after 10 epochs because the Dev MCC did not improve for 2 c
 
 # 5) BART Paraphrase Type Generation
 
-# 7) BONUS: Multitask Classification (SST + QQP + STS in one model)
+# 6) BONUS D.1: minBERT Paraphrase Type Detection
+
+## 6.1) Task Description
+
+## 6.2) Training and Execution
+
+## 6.3) Baseline Implementation (Part 01)
+
+## 6.4) Experiments (Part 02)
+
+## 6.5) Methodology (Improvements Part 02)
+
+## 6.6) Results
+
+## 6.7) Visualizations
+
+## 6.8) References
+
+# 7) BONUS D.2: Multitask Classification (SST + QQP + STS in one model)
 
 ## 7.1) Task Description
 
