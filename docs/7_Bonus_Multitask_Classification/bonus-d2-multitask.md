@@ -206,9 +206,21 @@ read.
   | Task | Single-task | Multitask (`mt-sqrt`) | Transfer |
   |---|---:|---:|---:|
   | SST accuracy | 0.532 | 0.514 | **−0.018** |
-  | QQP accuracy | 0.892 | 0.889 | −0.003 |
+  | QQP accuracy | 0.892 | 0.889 | −0.003¹ |
   | STS Pearson | 0.869 | 0.883 | **+0.014** |
   | Mean | 0.764 | 0.762 | −0.002 |
+
+  ¹ **The QQP row is not recipe-matched, and its transfer is overstated.** The
+  `st-qqp` control is trained with swap augmentation (`--aug_swap` in
+  `scripts/7_Bonus_Multitask_Classification/train.sh`); no multitask run uses
+  it, and `multitask_training.py` only augments when the flag is passed. The
+  QQP study measures swap augmentation on its own at **+0.0013** (`e1b` 0.8904
+  → `e3` 0.8916), so against a control without it the transfer would be about
+  **−0.0017** rather than −0.0030 — roughly half. Both values sit far inside
+  the ±0.004 resolution of this metric and neither changes a conclusion, but
+  the comparison is confounded and the corrected estimate is the one to quote.
+  The SST and STS controls carry no such flag and are matched; they are also
+  where the finding actually is.
 
 - **Discussion.** STS gains and SST loses, by roughly equal and opposite
   amounts. The pattern follows input format rather than dataset size: STS is a
@@ -318,6 +330,11 @@ explained by parameters alone. Everything else in the table is inside the noise.
 | QQP accuracy | 0.892 | 0.889 | −0.003 | 0.883 | −0.009 |
 | STS Pearson | 0.869 | 0.883 | **+0.014** | 0.882 | **+0.013** |
 | Mean | 0.764 | 0.762 | −0.002 | 0.762 | −0.002 |
+
+The QQP row overstates the cost: its single-task control uses swap
+augmentation and the multitask runs do not, which accounts for about 0.0013 of
+each QQP delta (see the footnote under Experiment 1). The matched figures are
+roughly −0.0017 for `mt-sqrt` and −0.0077 for MMoE.
 
 Both multitask models show the same pattern, and MMoE recovers a little of the
 SST loss (−0.012 against −0.018) at a slightly larger QQP cost — consistent

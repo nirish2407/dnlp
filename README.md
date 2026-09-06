@@ -1401,8 +1401,15 @@ either.** What it does is *redistribute*:
 | Task | Single-task | Multitask | Transfer |
 |---|---:|---:|---:|
 | SST accuracy | 0.532 | 0.514 | **−0.018** |
-| QQP accuracy | 0.892 | 0.889 | −0.003 |
+| QQP accuracy | 0.892 | 0.889 | −0.003¹ |
 | STS Pearson | 0.869 | 0.883 | **+0.014** |
+
+¹ The QQP control is trained with swap augmentation and the multitask runs are
+not, so this row is not recipe-matched. Swap augmentation is worth +0.0013 on
+its own, which puts the matched transfer near **−0.0017**. Both numbers are far
+inside the ±0.004 resolution of this metric, so no conclusion depends on it,
+but the corrected estimate is the honest one. The SST and STS controls — which
+is where the actual finding sits — use no such flag and are matched.
 
 The pattern follows **input format rather than dataset size**. STS is a
 sentence-pair task encoded exactly like QQP, and it absorbs QQP's 135k pairs of
@@ -1549,7 +1556,22 @@ elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 | Improvement 2 — task-gated MMoE (submitted) | 0.520 | 0.883 | 0.882 | **0.762** |
 | Sparse Mixtral-style MoE encoder (negative result) | 0.513 | 0.887 | 0.883 | 0.761 |
 
-All rows are means over seeds 11711, 42 and 1234. The submitted multitask model
+All rows are means over seeds 11711, 42 and 1234.
+
+**On the single-task row.** These three controls are trained here, for this
+comparison, on the same recipe and the same seeds as the multitask runs — they
+are not the per-task results reported elsewhere in this README. The SST control
+lands at 0.532 against the 0.533 reached independently in
+[section 1.5](#15-summary-of-all-experiments), which is a useful cross-check.
+The QQP control is 0.892 rather than the 0.898 in
+[section 3.6](#36-results) because it is a single plain cross-encoder: the
+ensemble, R-Drop and PAWS replay that produce 0.898 are QQP-task improvements
+the multitask model does not have, so including them would measure those rather
+than multitask transfer. STS has no separately reported result to compare
+against, so the multitask model is currently the only STS number in this
+repository.
+
+The submitted multitask model
 is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,
 development and test outputs. Every multitask configuration is statistically
 tied on this metric, so the choice rests on MMoE being the architectural
