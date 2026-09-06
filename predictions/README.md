@@ -13,7 +13,7 @@ course, and only these files enter the submission ZIP:
 
 The matching final train and development predictions stay in this directory as
 well, as the project description requires. Each task owner controls only their
-own canonical filenames; `scripts/qqp/run_final_inference.sh` writes the QQP
+own canonical filenames; `scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh` writes the QQP
 files directly to `bert/`.
 
 ## Research artifacts

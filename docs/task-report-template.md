@@ -1,6 +1,6 @@
 # Task report template
 
-Every task in this project gets one report under `docs/task-<name>.md`. The
+Every task in this project gets one report under `docs/<n>_<Task_Name>/`. The
 top-level `README.md` keeps only the summary tables the course template asks
 for; the reasoning, the controls, and the failures belong here.
 
@@ -58,7 +58,7 @@ calibration, or routing statistics, and what they rule out.
 ## Reproduction
 
 The exact commands, in the order they must run, plus the tracked evidence files
-(`analysis/diag/<task>/*.json`, prediction paths, tests).
+(`analysis/<n>_<Task_Name>/diag/*.json`, prediction paths, tests).
 
 ## Limitations
 

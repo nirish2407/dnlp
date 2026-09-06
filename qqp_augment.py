@@ -11,7 +11,7 @@ Two properties are exploited:
 
 Transitivity was validated against the held-out dev split at 99.86% precision
 (n = 4394); the converse rule (a==b and b!=c => a!=c) measured only 77.4% (n = 31).
-The validation and downstream ablations are reported in docs/task-qqp.md.
+The validation and downstream ablations are reported in docs/3_Quora_Paraphrase_Detection/task-qqp.md.
 
 HONOR CODE: every function here takes TRAIN rows only. The duplicate graph must
 never be built over dev or test. Test inputs are never touched -- this is what

@@ -30,7 +30,7 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ckpt", required=True)
     parser.add_argument("--output_dir", default="predictions/bert/multitask")
-    parser.add_argument("--report", default="analysis/diag/bonus_d2/final_metrics.json")
+    parser.add_argument("--report", default="analysis/7_Bonus_Multitask_Classification/diag/final_metrics.json")
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     return parser.parse_args()

@@ -2,7 +2,7 @@
 """Evaluate every BONUS D.2 checkpoint on the development split.
 
 The result is one tracked JSON file backing the architecture-screen table in
-`docs/bonus-d2-multitask.md`, so that no number in the report depends on a
+`docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md`, so that no number in the report depends on a
 SLURM log. Single-task checkpoints are scored on their own task only;
 multitask checkpoints are scored on all three and summarised by the mean of
 SST accuracy, QQP accuracy and STS Pearson correlation.
@@ -58,7 +58,7 @@ def parse_args():
         "The second default picks up the single-task QQP control, which predates "
         "the bonus2 naming convention.",
     )
-    parser.add_argument("--out", default="analysis/diag/bonus_d2/architecture_screen.json")
+    parser.add_argument("--out", default="analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json")
     parser.add_argument("--batch_size", type=int, default=128)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     return parser.parse_args()

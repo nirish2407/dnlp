@@ -11,7 +11,7 @@
       Xu et al. (2019) measured ~4.7% for BERT on QQP.
 
 Usage:
-  python analysis/qqp_diagnostics.py --ckpt models/<file>.pt [--paws data/paws_dev.tsv]
+  python analysis/3_Quora_Paraphrase_Detection/qqp_diagnostics.py --ckpt models/<file>.pt [--paws data/paws_dev.tsv]
 
 Honor code: reads the dev split only (allowed for tuning/evaluation). Never test.
 """
@@ -168,7 +168,7 @@ def main():
               % (len(rows), acc))
 
     out = cli.out or (
-        "analysis/diag/qqp/%s.json" % os.path.basename(cli.ckpt).replace(".pt", "")
+        "analysis/3_Quora_Paraphrase_Detection/diag/%s.json" % os.path.basename(cli.ckpt).replace(".pt", "")
     )
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:

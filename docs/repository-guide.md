@@ -10,10 +10,10 @@ carries the graded project report.
 ```text
 .
 ├── README.md                       group report (course template)
-├── analysis/                       evaluation and diagnostic programs
-│   └── diag/<task>/                tracked machine-readable metric reports
+├── analysis/<n>_<Task_Name>/       evaluation and diagnostic programs
+│   └── diag/                       tracked machine-readable metric reports
 ├── data/                           course datasets (external data is ignored)
-├── docs/                           per-task method and result reports
+├── docs/<n>_<Task_Name>/           per-task method and result reports
 ├── models/                         checkpoints (ignored by Git)
 ├── predictions/                    canonical model outputs
 │   ├── bert/                       minBERT outputs
@@ -22,15 +22,48 @@ carries the graded project report.
 ├── sanity_test/                    course-provided minBERT and AdamW checks
 ├── run_train.sh                    course scaffold launchers, kept for
 ├── run_gpu_sanity_check.sh           the other task owners
-├── scripts/<task>/                 SLURM launchers for long-running work
+├── scripts/<n>_<Task_Name>/        SLURM launchers for long-running work
 ├── slurm_files/                    cluster logs (ignored by Git)
-└── tests/                          focused regression tests
+└── tests/<n>_<Task_Name>/          focused regression tests
 ```
 
 The two course-provided launchers `run_train.sh` and
 `run_gpu_sanity_check.sh` are kept at the repository root unchanged, so that
 task owners who depend on them are not disrupted. New long-running work is
-added under `scripts/<task>/` instead of by editing them.
+added under `scripts/<n>_<Task_Name>/` instead of by editing them.
+
+### Per-task directories
+
+`analysis/`, `docs/`, `scripts/` and `tests/` are each split by task. A task's
+directory is named `<n>_<Task_Name>`, where `n` is its section number in
+`README.md`:
+
+| Section | Directory |
+|---|---|
+| 1) SST Sentiment Classification | `1_Sentiment_Analysis` |
+| 2) Semantic Textual Similarity | `2_Semantic_Textual_Similarity` |
+| 3) Quora Paraphrase Detection | `3_Quora_Paraphrase_Detection` |
+| 4) BART Paraphrase Type Detection | `4_Bart_Paraphrase_Type_Detection` |
+| 5) BART Paraphrase Type Generation | `5_BART_Paraphrase_Type_Generation` |
+| 7) BONUS Multitask Classification | `7_Bonus_Multitask_Classification` |
+
+The same names are used by the AI Usage Cards in `AI_Usage_Cards/`, so a task
+can be followed across the repository by one string.
+
+Anything genuinely shared stays at the top of its directory:
+`docs/repository-guide.md`, `docs/task-report-template.md`,
+`scripts/shared/` and `tests/report_tables.py`.
+
+Because a directory name beginning with a digit is not a valid Python
+identifier, modules inside `analysis/<n>_<Task_Name>/` cannot be reached with an
+`import` statement. Tests import them by name instead:
+
+```python
+importlib.import_module("analysis.3_Quora_Paraphrase_Detection.qqp_ensemble")
+```
+
+Running a module as a script by path is unaffected, which is what the SLURM
+launchers do.
 
 ## Shared core modules
 
@@ -48,7 +81,7 @@ These root modules are shared across tasks and must not be duplicated:
 | `multitask_classifier.py` | task heads, routing architectures, and the CLI |
 | `multitask_training.py` | QQP and SST/QQP/STS training engine |
 | `qqp_augment.py` | relational augmentation of the QQP training split |
-| `analysis/bonus_d2_summary.py` | development scoring of every Bonus D.2 checkpoint |
+| `analysis/7_Bonus_Multitask_Classification/bonus_d2_summary.py` | development scoring of every Bonus D.2 checkpoint |
 | `bart_detection.py` | paraphrase-type detection pipeline |
 | `bart_generation.py` | paraphrase-type generation pipeline |
 | `prepare_submit.py` | submission validation and ZIP creation |
@@ -74,12 +107,12 @@ were trained with.
 
 ## Conventions for a new task contribution
 
-1. Put long-running launchers under `scripts/<task>/` and keep them
+1. Put long-running launchers under `scripts/<n>_<Task_Name>/` and keep them
    idempotent, argument-driven, and safe to resubmit.
 2. Put the method, controls, plots, failures, and limitations in
-   `docs/task-<name>.md`, following
+   `docs/<n>_<Task_Name>/`, following
    [`docs/task-report-template.md`](task-report-template.md).
-3. Put small machine-readable metric reports under `analysis/diag/<task>/` so
+3. Put small machine-readable metric reports under `analysis/<n>_<Task_Name>/diag/` so
    every number in a report can be traced to a file.
 4. Keep only the decision summary and the required result tables in
    `README.md`.
@@ -108,7 +141,7 @@ the ZIP.
 ## Merging a teammate contribution
 
 1. Merge the implementation without removing existing task paths.
-2. Add a reproducible launcher under `scripts/<task>/`.
+2. Add a reproducible launcher under `scripts/<n>_<Task_Name>/`.
 3. Add final train/dev/test predictions at the canonical paths.
 4. Add verified baseline and improvement values to the `README.md` tables.
 5. Add the task report under `docs/`.

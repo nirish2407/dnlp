@@ -67,7 +67,7 @@ Only the QQP robustness experiments need external data, downloaded by a
 commit-pinned script that verifies SHA-256 checksums:
 
 ```bash
-bash scripts/qqp/download_paws_wiki.sh
+bash scripts/3_Quora_Paraphrase_Detection/download_paws_wiki.sh
 ```
 
 ### Verify the installation
@@ -94,23 +94,46 @@ required test outputs, and refuses to build an incomplete ZIP.
 
 ### Repository layout
 
+Work is grouped by task. Each task owns a directory of the same name under
+`analysis/`, `docs/`, `scripts/` and `tests/`, named after its README section.
+
 ```text
 .
-├── analysis/                   evaluation and diagnostic programs
-│   └── diag/{qqp,bonus_d2}/    tracked machine-readable metric reports
-├── data/                       course datasets (external data is ignored)
-├── docs/                       extended per-task method and result reports
+├── AI_Usage_Cards/                 one card per task
+├── analysis/                       evaluation and diagnostic programs
+│   ├── 3_Quora_Paraphrase_Detection/
+│   │   ├── diag/                   tracked machine-readable metric reports
+│   │   ├── qqp_diagnostics.py
+│   │   └── qqp_ensemble.py
+│   ├── 4_Bart_Paraphrase_Type_Detection/   experiment logs
+│   └── 7_Bonus_Multitask_Classification/
+│       ├── diag/                   tracked machine-readable metric reports
+│       ├── bonus_d2_summary.py
+│       ├── multitask_final_inference.py
+│       └── multitask_moe_diagnostics.py
+├── data/                           course datasets (external data is ignored)
+├── docs/                           extended per-task method and result reports
+│   ├── 3_Quora_Paraphrase_Detection/task-qqp.md
+│   ├── 7_Bonus_Multitask_Classification/bonus-d2-multitask.md
+│   ├── repository-guide.md         shared conventions
+│   └── task-report-template.md     shared template
 ├── predictions/
-│   ├── {bert,bart}/            canonical model outputs
-│   └── _experiments/           per-experiment grids (ignored by Git)
-├── sanity_test/                course-provided minBERT and AdamW checks
-├── scripts/{qqp,bonus_d2,shared}/   SLURM launchers
-├── tests/                      focused regression tests
-├── bert.py                     minBERT encoder
-├── moe.py                      sparse Mixture-of-Experts layers
-├── multitask_classifier.py     task heads, routing architectures, CLI
-├── multitask_training.py       QQP and multitask training engine
-└── prepare_submit.py           submission validator and packager
+│   ├── {bert,bart}/                canonical model outputs
+│   └── _experiments/               per-experiment grids (ignored by Git)
+├── sanity_test/                    course-provided minBERT and AdamW checks
+├── scripts/                        SLURM launchers
+│   ├── 3_Quora_Paraphrase_Detection/
+│   ├── 7_Bonus_Multitask_Classification/
+│   └── shared/
+├── tests/                          focused regression tests
+│   ├── 3_Quora_Paraphrase_Detection/
+│   ├── 7_Bonus_Multitask_Classification/
+│   └── report_tables.py            shared README-table checking helpers
+├── bert.py                         minBERT encoder
+├── moe.py                          sparse Mixture-of-Experts layers
+├── multitask_classifier.py         task heads, routing architectures, CLI
+├── multitask_training.py           QQP and multitask training engine
+└── prepare_submit.py               submission validator and packager
 ```
 
 Conventions for adding a task contribution, and the merge procedure, are in
@@ -482,21 +505,22 @@ The Part 2 experiments are driven by two launchers, each taking an experiment
 name and a seed and printing the exact hyperparameters it uses:
 
 ```bash
-bash scripts/qqp/download_paws_wiki.sh          # external data, once
+bash scripts/3_Quora_Paraphrase_Detection/download_paws_wiki.sh          # external data, once
 
-sbatch scripts/qqp/train_architecture.sh e1b    # cross-encoder control
-sbatch scripts/qqp/train_experiments.sh e3     11711   # swap augmentation
-sbatch scripts/qqp/train_experiments.sh rd05   11711   # swap + R-Drop
-sbatch scripts/qqp/train_experiments.sh paws10 11711   # swap + 10% PAWS replay
-sbatch scripts/qqp/train_experiments.sh paws20 11711   # swap + 20% PAWS replay
+sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e1b    # cross-encoder control
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh e3     11711   # swap augmentation
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh rd05   11711   # swap + R-Drop
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws10 11711   # swap + 10% PAWS replay
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws20 11711   # swap + 20% PAWS replay
 
-sbatch scripts/qqp/run_diagnostics.sh rd05 paws10 paws20
-sbatch scripts/qqp/run_final_inference.sh plain         # submitted predictions
+sbatch scripts/3_Quora_Paraphrase_Detection/run_diagnostics.sh rd05 paws10 paws20
+sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh plain         # submitted predictions
 ```
 
 The default random seed is 11711. Every number below is reproduced from the
-tracked JSON reports in `analysis/diag/qqp/`, and
-`tests/test_reported_numbers.py` fails if any table in this README disagrees
+tracked JSON reports in `analysis/3_Quora_Paraphrase_Detection/diag/`, and
+`tests/3_Quora_Paraphrase_Detection/test_reported_numbers.py` fails if any
+table in this README disagrees
 with them.
 
 ## 3.3) Baseline Implementation (Part 01)
@@ -730,7 +754,7 @@ score, not an unbiased estimate. The unbiased estimate of the same procedure is
 The submitted test predictions in
 `predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
 ensemble. The full report, including the per-experiment protocol and the
-diagnostics, is in [`docs/task-qqp.md`](docs/task-qqp.md).
+diagnostics, is in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md).
 
 ## 3.7) Visualizations
 
@@ -797,7 +821,7 @@ pairs to training halves that. This is a defect that development accuracy alone
 never surfaces.
 
 **Limitations.** The R-Drop and PAWS screens are single-seed, and the seed table
-in [`docs/task-qqp.md`](docs/task-qqp.md#seed-variation) puts the noise floor at
+in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md#seed-variation) puts the noise floor at
 ±0.001–0.002, so the +0.003 R-Drop gain is suggestive rather than settled. The
 ensemble is cross-fitted, but all fifteen candidate checkpoints were produced
 during development against the same development split, so the 0.898 estimate is
@@ -1321,20 +1345,20 @@ Two questions are asked beyond the required baseline:
 
 ```bash
 # Multitask baseline and the sampling study
-sbatch scripts/bonus_d2/train.sh mt-prop 11711    # proportional sampling
-sbatch scripts/bonus_d2/train.sh mt-sqrt 11711    # square-root sampling
-sbatch scripts/bonus_d2/train.sh mt-mmoe 11711    # submitted architecture
-sbatch scripts/bonus_d2/train.sh mt-smoe 11711    # sparse MoE encoder
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-prop 11711    # proportional sampling
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-sqrt 11711    # square-root sampling
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-mmoe 11711    # submitted architecture
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe 11711    # sparse MoE encoder
 
 # Single-task controls, the comparison the task asks for
-sbatch scripts/bonus_d2/train.sh st-sst 11711
-sbatch scripts/bonus_d2/train.sh st-qqp 11711
-sbatch scripts/bonus_d2/train.sh st-sts 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sst 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-qqp 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sts 11711
 
 # Scoring, diagnostics and the submitted predictions
-sbatch scripts/bonus_d2/run_screen_summary.sh
-sbatch scripts/bonus_d2/run_diagnostics.sh
-sbatch scripts/bonus_d2/run_final_inference.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_final_inference.sh
 ```
 
 Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
@@ -1530,7 +1554,7 @@ development and test outputs. Every multitask configuration is statistically
 tied on this metric, so the choice rests on MMoE being the architectural
 contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
-study are in [`docs/bonus-d2-multitask.md`](docs/bonus-d2-multitask.md#results).
+study are in [`docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md`](docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md#results).
 
 ## 7.7) Visualizations
 
@@ -1566,7 +1590,7 @@ xychart-beta
 ```
 
 Each bar is the mean over all three tasks and all four MoE layers, taken from
-the three tracked routing reports in `analysis/diag/bonus_d2/`. The balancing
+the three tracked routing reports in `analysis/7_Bonus_Multitask_Classification/diag/`. The balancing
 loss cleanly and monotonically controls how much the router differentiates:
 strong specialisation with dead experts at weight 0, mild differentiation at
 0.001, and a load uniform to three decimals at the Switch Transformer default.

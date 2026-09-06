@@ -12,10 +12,10 @@
 #
 # QQP Part 2 architecture controls; see README.md.
 #
-#   sbatch scripts/qqp/train_architecture.sh e1a  # cross-encoder
-#   sbatch scripts/qqp/train_architecture.sh e1b  # + training recipe
-#   sbatch scripts/qqp/train_architecture.sh e2   # + top-layer re-init
-#   sbatch scripts/qqp/train_architecture.sh e0   # Part-1 bi-encoder control
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e1a  # cross-encoder
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e1b  # + training recipe
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e2   # + top-layer re-init
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e0   # Part-1 bi-encoder control
 #
 # Each arm changes one factor. The environment interpreter is called directly
 # because non-interactive compute nodes do not initialize Conda shell hooks.

@@ -31,7 +31,7 @@ def parse_args():
     parser.add_argument("--test", default="data/quora-paraphrase-test-student.csv")
     parser.add_argument("--output_dir", default="predictions/bert")
     parser.add_argument(
-        "--report", default="analysis/diag/qqp/final_ensemble_plain.json"
+        "--report", default="analysis/3_Quora_Paraphrase_Detection/diag/final_ensemble_plain.json"
     )
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--folds", type=int, default=5)

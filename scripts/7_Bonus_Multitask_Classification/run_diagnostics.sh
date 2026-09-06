@@ -1,6 +1,6 @@
 #!/bin/bash
-#SBATCH --job-name=bonus2-final-infer
-#SBATCH -t 04:00:00
+#SBATCH --job-name=bonus2-routing-diag
+#SBATCH -t 03:00:00
 #SBATCH -p grete:shared
 #SBATCH -G A100:1
 #SBATCH --mem-per-gpu=20G
@@ -16,15 +16,15 @@ if [ ! -f multitask_classifier.py ]; then
   exit 1
 fi
 
+# Usage:
+#   sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh                       # sparse MoE
+#   sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh <ckpt> <out.json>     # any router
+#
+# Works for both Bonus D.2 router families: the sparse token-routed encoder
+# (--mt_arch smoe) and the dense example-level gates (--mt_arch omoe|mmoe).
 PY="${HOME}/.conda/envs/dnlp/bin/python"
-# The submitted Bonus D.2 model is the task-gated MMoE, evaluated from the
-# seed-11711 checkpoint (the pre-registered main seed). Every multitask
-# configuration in this study is statistically tied on the development mean,
-# so the choice rests on the architecture being the task's contribution rather
-# than on a score difference the metric cannot resolve; docs/bonus-d2-multitask.md
-# reports MMoE's three-seed mean, not its best seed.
-# Pass a different checkpoint to regenerate any other model's predictions.
 CKPT="${1:-models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s11711.pt}"
+OUT="${2:-analysis/7_Bonus_Multitask_Classification/diag/routing.json}"
 
 if [ ! -x "${PY}" ]; then
   echo "ERROR: interpreter not found at ${PY}" >&2
@@ -37,9 +37,8 @@ fi
 
 export PATH="$(dirname "${PY}"):${PATH}"
 "${PY}" -c "import sys, torch; ok=torch.cuda.is_available(); print('CUDA available:', ok); sys.exit(0 if ok else 1)" || exit 1
-"${PY}" -u analysis/multitask_final_inference.py \
+"${PY}" -u analysis/7_Bonus_Multitask_Classification/multitask_moe_diagnostics.py \
   --ckpt "${CKPT}" \
-  --output_dir predictions/bert/multitask \
-  --report analysis/diag/bonus_d2/final_metrics.json \
+  --out "${OUT}" \
   --batch_size 256 \
   --device cuda

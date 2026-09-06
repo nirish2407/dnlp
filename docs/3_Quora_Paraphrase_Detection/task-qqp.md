@@ -272,7 +272,7 @@ error 0.057, and negative log-likelihood 0.317.
 ## Diagnostics
 
 Four diagnostics run for every checkpoint and are stored as JSON under
-`analysis/diag/qqp/`:
+`analysis/3_Quora_Paraphrase_Detection/diag/`:
 
 - **D1 — thresholds.** Accuracy at 0.5, the best threshold, and accuracy under
   symmetric averaging over the two question orders.
@@ -286,29 +286,29 @@ Four diagnostics run for every checkpoint and are stored as JSON under
 
 ```bash
 # External data
-bash scripts/qqp/download_paws_wiki.sh
+bash scripts/3_Quora_Paraphrase_Detection/download_paws_wiki.sh
 
 # Architecture controls
-sbatch scripts/qqp/train_architecture.sh e1b
+sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e1b
 
 # Matched training experiments
-sbatch scripts/qqp/train_experiments.sh base 11711
-sbatch scripts/qqp/train_experiments.sh e3 11711
-sbatch scripts/qqp/train_experiments.sh rd05 11711
-sbatch scripts/qqp/train_experiments.sh paws10 11711
-sbatch scripts/qqp/train_experiments.sh paws20 11711
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh base 11711
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh e3 11711
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh rd05 11711
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws10 11711
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws20 11711
 
 # Diagnostics and final outputs
-sbatch scripts/qqp/run_diagnostics.sh rd05 paws10 paws20
-sbatch scripts/qqp/run_final_inference.sh plain
+sbatch scripts/3_Quora_Paraphrase_Detection/run_diagnostics.sh rd05 paws10 paws20
+sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh plain
 ```
 
 Tracked evidence:
 
-- `analysis/diag/qqp/*.json` — per-model diagnostics and the ensemble report
+- `analysis/3_Quora_Paraphrase_Detection/diag/*.json` — per-model diagnostics and the ensemble report
 - `predictions/bert/quora-paraphrase-{train,dev,test}-output.csv` — canonical
   final predictions
-- `tests/test_qqp_part2.py` — loss, ensemble-selection and submission-safety
+- `tests/3_Quora_Paraphrase_Detection/test_qqp_part2.py` — loss, ensemble-selection and submission-safety
   tests
 
 ## Limitations

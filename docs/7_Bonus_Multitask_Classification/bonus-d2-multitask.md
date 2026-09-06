@@ -271,8 +271,8 @@ read.
 ## Results
 
 Every value is recomputed from the saved checkpoints by
-`analysis/bonus_d2_summary.py` into
-`analysis/diag/bonus_d2/architecture_screen.json`, so no number in this report
+`analysis/7_Bonus_Multitask_Classification/bonus_d2_summary.py` into
+`analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json`, so no number in this report
 is scraped from a SLURM log. `±` is the sample standard deviation over seeds
 11711, 42 and 1234.
 
@@ -335,8 +335,8 @@ this study.
 
 ## Routing diagnostics
 
-Measured on the development split by `analysis/multitask_moe_diagnostics.py`
-and stored in `analysis/diag/bonus_d2/routing.json`.
+Measured on the development split by `analysis/7_Bonus_Multitask_Classification/multitask_moe_diagnostics.py`
+and stored in `analysis/7_Bonus_Multitask_Classification/diag/routing.json`.
 
 | Task | Mean gate weights, experts 1–4 | Mean entropy | Effective experts |
 |---|---|---:|---:|
@@ -422,7 +422,7 @@ initialised as copies of the pretrained feed-forward network (Komatsuzaki et
 al., 2023). Because the gate weights sum to one and all experts are identical
 at step zero, the converted model computes *exactly* the same function as dense
 minBERT before the first update; the experts only diverge as different tokens
-are routed to them. `tests/test_sparse_moe.py` asserts this function
+are routed to them. `tests/7_Bonus_Multitask_Classification/test_sparse_moe.py` asserts this function
 preservation. The `split` control instead partitions the pretrained
 intermediate neurons across the experts (MoEfication, Zhang et al., 2022),
 which keeps the dense parameter count and isolates routing from capacity.
@@ -458,7 +458,7 @@ experts, top-2 routing, top four layers, upcycled initialisation, Switch
 load-balancing weight 0.01). Three findings came out of them. The remaining two
 controls — top-1 routing (0.760) and spreading the same expert budget over
 layers 2/5/8/11 instead of the top four (0.764) — both landed inside the noise
-and are recorded in `analysis/diag/bonus_d2/architecture_screen.json` without
+and are recorded in `analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json` without
 further discussion.
 
 **Finding 1 — the sparse encoder does not beat the dense one.**
@@ -471,7 +471,7 @@ as a copy of the pretrained feed-forward, rather than randomly, is worth 0.004
 at an identical parameter count (0.758 → 0.762 at seed 11711). Because the
 gates sum to one and the experts start identical, the converted model computes
 *exactly* the same function as dense minBERT at step zero — asserted to 1e-5 in
-`tests/test_sparse_moe.py` — and the experts only diverge as different tokens
+`tests/7_Bonus_Multitask_Classification/test_sparse_moe.py` — and the experts only diverge as different tokens
 reach them.
 
 **Finding 3 — the gain is not free capacity.** The only parameter-matched
@@ -497,7 +497,7 @@ here — and it costs the router its ability to differentiate.
 
 Load entropy is the mean over all three tasks and all four MoE layers, taken
 from `routing_smoe.json`, `routing_smoe_aux001.json` and `routing_smoe_noaux.json`
-under `analysis/diag/bonus_d2/`. The accuracy column spans 0.0008 — well inside
+under `analysis/7_Bonus_Multitask_Classification/diag/`. The accuracy column spans 0.0008 — well inside
 the metric's resolution — while the entropy column moves monotonically across
 almost the whole available range, from 1.484 to the uniform ceiling of 2.079.
 
@@ -541,75 +541,75 @@ Run from the repository root:
 
 ```bash
 # Single-task controls
-sbatch scripts/bonus_d2/train.sh st-sst 11711
-sbatch scripts/bonus_d2/train.sh st-qqp 11711
-sbatch scripts/bonus_d2/train.sh st-sts 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sst 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-qqp 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sts 11711
 
 # Task-schedule controls
-sbatch scripts/bonus_d2/train.sh mt-prop 11711
-sbatch scripts/bonus_d2/train.sh mt-sqrt 11711
-sbatch scripts/bonus_d2/train.sh mt-unif 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-prop 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-sqrt 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-unif 11711
 
 # Dense example-level adapters (Ma et al., 2018)
-sbatch scripts/bonus_d2/train.sh mt-e1 11711
-sbatch scripts/bonus_d2/train.sh mt-dense 11711
-sbatch scripts/bonus_d2/train.sh mt-omoe 11711
-sbatch scripts/bonus_d2/train.sh mt-mmoe 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-e1 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-dense 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-omoe 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-mmoe 11711
 
 # Sparse Mixture-of-Experts encoder and its controls
-sbatch scripts/bonus_d2/train.sh mt-smoe 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-top1 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-noaux 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-aux001 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-split 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-rand 11711
-sbatch scripts/bonus_d2/train.sh mt-smoe-every3 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-top1 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-noaux 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-aux001 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-split 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-rand 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-every3 11711
 
 # Seed replications of the submitted model and its baselines
 for SEED in 42 1234; do
-  sbatch scripts/bonus_d2/train.sh mt-prop "${SEED}"
-  sbatch scripts/bonus_d2/train.sh mt-sqrt "${SEED}"
-  sbatch scripts/bonus_d2/train.sh mt-mmoe "${SEED}"
-  sbatch scripts/bonus_d2/train.sh mt-smoe "${SEED}"
-  sbatch scripts/bonus_d2/train.sh mt-smoe-aux001 "${SEED}"
-  sbatch scripts/bonus_d2/train.sh mt-smoe-noaux "${SEED}"
-  sbatch scripts/bonus_d2/train.sh st-sst "${SEED}"
-  sbatch scripts/bonus_d2/train.sh st-qqp "${SEED}"
-  sbatch scripts/bonus_d2/train.sh st-sts "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-prop "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-sqrt "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-mmoe "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-aux001 "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe-noaux "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sst "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-qqp "${SEED}"
+  sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sts "${SEED}"
 done
 
 # Score every checkpoint on the development split into one report
-sbatch scripts/bonus_d2/run_screen_summary.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh
 
 # Gate diagnostics and final predictions for the submitted MMoE model
-sbatch scripts/bonus_d2/run_diagnostics.sh
-sbatch scripts/bonus_d2/run_final_inference.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_final_inference.sh
 
 # Routing diagnostics for the two sparse models discussed at the end
-sbatch scripts/bonus_d2/run_diagnostics.sh \
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh \
   models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-s11711.pt \
-  analysis/diag/bonus_d2/routing_smoe.json
-sbatch scripts/bonus_d2/run_diagnostics.sh \
+  analysis/7_Bonus_Multitask_Classification/diag/routing_smoe.json
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh \
   models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-noaux-s11711.pt \
-  analysis/diag/bonus_d2/routing_smoe_noaux.json
+  analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_noaux.json
 ```
 
 Tracked evidence:
 
-- `analysis/diag/bonus_d2/architecture_screen.json` — development metrics and
+- `analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json` — development metrics and
   parameter counts of every run in the tables above
-- `analysis/diag/bonus_d2/final_metrics.json` — train/dev metrics of the exact
+- `analysis/7_Bonus_Multitask_Classification/diag/final_metrics.json` — train/dev metrics of the exact
   checkpoint that produced the submitted predictions (MMoE, seed 11711: dev
   mean 0.7634). This report quotes MMoE's **three-seed mean of 0.762**, not
   this single-seed value
-- `analysis/diag/bonus_d2/routing.json` — gate statistics and expert ablations
+- `analysis/7_Bonus_Multitask_Classification/diag/routing.json` — gate statistics and expert ablations
   of the submitted MMoE model
-- `analysis/diag/bonus_d2/routing_smoe.json` — sparse routing statistics at
+- `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe.json` — sparse routing statistics at
   balancing weight 0.01
-- `analysis/diag/bonus_d2/routing_smoe_noaux.json` — the same with the
+- `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_noaux.json` — the same with the
   balancing loss removed
 - `predictions/bert/multitask/` — the submitted MMoE model's train/dev/test outputs
-- `tests/test_sparse_moe.py`, `tests/test_bonus_multitask.py` — router, schedule,
+- `tests/7_Bonus_Multitask_Classification/test_sparse_moe.py`, `tests/7_Bonus_Multitask_Classification/test_bonus_multitask.py` — router, schedule,
   shape, and safety tests
 
 ## Limitations

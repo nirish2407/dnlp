@@ -1,14 +1,21 @@
 #!/bin/bash
-#SBATCH --job-name=bonus2-routing-diag
+#SBATCH --job-name=bonus2-screen
 #SBATCH -t 03:00:00
 #SBATCH -p grete:shared
 #SBATCH -G A100:1
-#SBATCH --mem-per-gpu=20G
+#SBATCH --mem-per-gpu=32G
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --output=./slurm_files/slurm-%x-%j.out
 #SBATCH --error=./slurm_files/slurm-%x-%j.err
+#
+# Score every BONUS D.2 checkpoint on the development split and write one
+# tracked JSON report that backs the tables in docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md.
+#
+# Usage:
+#   sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh
+#   sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh 'models/*bonus2-mt-smoe*.pt'
 
 set -uo pipefail
 if [ ! -f multitask_classifier.py ]; then
@@ -16,29 +23,22 @@ if [ ! -f multitask_classifier.py ]; then
   exit 1
 fi
 
-# Usage:
-#   sbatch scripts/bonus_d2/run_diagnostics.sh                       # sparse MoE
-#   sbatch scripts/bonus_d2/run_diagnostics.sh <ckpt> <out.json>     # any router
-#
-# Works for both Bonus D.2 router families: the sparse token-routed encoder
-# (--mt_arch smoe) and the dense example-level gates (--mt_arch omoe|mmoe).
 PY="${HOME}/.conda/envs/dnlp/bin/python"
-CKPT="${1:-models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-mmoe-s11711.pt}"
-OUT="${2:-analysis/diag/bonus_d2/routing.json}"
+OUT="analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json"
+PATTERNS=("models/*bonus2-*.pt" "models/*qqp-cross-ri0-swp.pt")
+if [ "$#" -gt 0 ]; then
+  PATTERNS=("$@")
+fi
 
 if [ ! -x "${PY}" ]; then
   echo "ERROR: interpreter not found at ${PY}" >&2
   exit 1
 fi
-if [ ! -f "${CKPT}" ]; then
-  echo "ERROR: checkpoint not found at ${CKPT}" >&2
-  exit 1
-fi
 
 export PATH="$(dirname "${PY}"):${PATH}"
 "${PY}" -c "import sys, torch; ok=torch.cuda.is_available(); print('CUDA available:', ok); sys.exit(0 if ok else 1)" || exit 1
-"${PY}" -u analysis/multitask_moe_diagnostics.py \
-  --ckpt "${CKPT}" \
+"${PY}" -u analysis/7_Bonus_Multitask_Classification/bonus_d2_summary.py \
+  --glob "${PATTERNS[@]}" \
   --out "${OUT}" \
   --batch_size 256 \
   --device cuda

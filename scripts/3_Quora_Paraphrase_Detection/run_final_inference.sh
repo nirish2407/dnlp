@@ -13,8 +13,8 @@
 # Cross-fitted model/threshold selection followed by final train/dev/test
 # prediction generation. Official test labels are never read.
 #
-#   sbatch scripts/qqp/run_final_inference.sh
-#   sbatch scripts/qqp/run_final_inference.sh symmetry
+#   sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh
+#   sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh symmetry
 
 set -uo pipefail
 if [ ! -f multitask_classifier.py ]; then
@@ -70,7 +70,7 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-"${PY}" -u analysis/qqp_ensemble.py \
+"${PY}" -u analysis/3_Quora_Paraphrase_Detection/qqp_ensemble.py \
   --checkpoints "${CHECKPOINTS[@]}" \
   --device cuda \
   --batch_size 256 \
@@ -79,7 +79,7 @@ fi
   --max_members 5 \
   --bootstrap_samples 2000 \
   --output_dir predictions/bert \
-  --report "analysis/diag/qqp/final_ensemble_${MODE}.json" \
+  --report "analysis/3_Quora_Paraphrase_Detection/diag/final_ensemble_${MODE}.json" \
   "${SYMMETRY_ARGS[@]}"
 rc=$?
 echo "=== final inference finished with exit code ${rc} ==="

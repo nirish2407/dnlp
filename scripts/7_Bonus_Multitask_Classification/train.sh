@@ -13,11 +13,11 @@
 # Bonus Task 2: QQP + SST + STS.
 #
 # Usage:
-#   sbatch scripts/bonus_d2/train.sh mt-prop [seed]
-#   sbatch scripts/bonus_d2/train.sh mt-sqrt [seed]
-#   sbatch scripts/bonus_d2/train.sh mt-smoe [seed]
+#   sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-prop [seed]
+#   sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-sqrt [seed]
+#   sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe [seed]
 #
-# See docs/bonus-d2-multitask.md for all baselines and controls.
+# See docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md for all baselines and controls.
 #
 # The controlled architecture screen uses seed 11711; the selected model and the
 # dense baseline are additionally replicated on seeds 42 and 1234.

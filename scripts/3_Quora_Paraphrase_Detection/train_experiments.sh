@@ -10,15 +10,15 @@
 #SBATCH --output=./slurm_files/slurm-%x-%j.out
 #SBATCH --error=./slurm_files/slurm-%x-%j.err
 #
-# QQP Part 2 experiments. See docs/task-qqp.md.
+# QQP Part 2 experiments. See docs/3_Quora_Paraphrase_Detection/task-qqp.md.
 #
 # The cross-encoder and optimizer recipe remain frozen. Each arm changes exactly
 # one of augmentation, R-Drop consistency, or PAWS replay.
 #
-#   sbatch scripts/qqp/train_experiments.sh e3
-#   sbatch scripts/qqp/train_experiments.sh rd05
-#   sbatch scripts/qqp/train_experiments.sh paws10
-#   sbatch scripts/qqp/train_experiments.sh paws20
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh e3
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh rd05
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws10
+#   sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws20
 #
 # Legacy closure controls remain available as e4/e5/e5b/e5c/e6/e7/e43.
 #

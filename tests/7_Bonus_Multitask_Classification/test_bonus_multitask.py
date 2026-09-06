@@ -1,12 +1,17 @@
 """Unit tests for the Bonus Task D.2 schedules, adapters, and model wiring."""
 
+import importlib
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 import torch
 
-from analysis.multitask_final_inference import source_paths
+# Imported by name: the analysis package is prefixed with its README section
+# number, which is not a valid Python identifier.
+source_paths = importlib.import_module(
+    "analysis.7_Bonus_Multitask_Classification.multitask_final_inference"
+).source_paths
 from bert import BertModel
 from config import BertConfig
 from evaluation import _task_enabled

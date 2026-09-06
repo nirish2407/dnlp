@@ -21,7 +21,7 @@ fi
 PY="${HOME}/.conda/envs/dnlp/bin/python"
 export PATH="$(dirname "${PY}"):${PATH}"
 PAWS="data/external/paws_wiki_validation.tsv"
-mkdir -p analysis/diag/qqp
+mkdir -p analysis/3_Quora_Paraphrase_Detection/diag
 
 declare -A CK=(
   [part1]="models/finetune-10-1e-05-qqp.pt"
@@ -53,8 +53,8 @@ for n in ${ORDER}; do
   f="${CK[$n]}"
   if [ ! -f "$f" ]; then echo "=== SKIP ${n}: missing $f ==="; continue; fi
   echo ""; echo "################ ${n} ################"
-  "${PY}" -u analysis/qqp_diagnostics.py --ckpt "$f" --paws "$PAWS" \
-      --batch_size 256 --out "analysis/diag/qqp/${n}.json"
+  "${PY}" -u analysis/3_Quora_Paraphrase_Detection/qqp_diagnostics.py --ckpt "$f" --paws "$PAWS" \
+      --batch_size 256 --out "analysis/3_Quora_Paraphrase_Detection/diag/${n}.json"
   echo "################ ${n} exit=$? ################"
 done
 echo ""; echo "ALL DIAGNOSTICS DONE"
