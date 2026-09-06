@@ -458,7 +458,7 @@ def create_binary_labels(dataset):
 
     return np.array(labels, dtype=np.int64)
 
-def transform_data(dataset, max_length=512):
+def transform_data(dataset, max_length=512, batch_size=4):
     """
     dataset: pd.DataFrame
 
@@ -491,10 +491,6 @@ def transform_data(dataset, max_length=512):
     # This is especially important during prediction so that generated
     # outputs correspond to the correct dataset IDs.
     shuffle = False
-
-    # Number of sentence pairs processed simultaneously.
-    # Small batch size to reduce GPU memory usage.
-    batch_size = 4
 
     # Extract both sentences from the dataframe and convert them into Python lists.
     # Each element at the same index represents one sentence pair.
@@ -545,7 +541,20 @@ def transform_data(dataset, max_length=512):
     # Return the prepared DataLoader.
     return loader
 
-def train_model(model, train_data, dev_data, device, pos_weight, loss_fn):
+def train_model(model,
+    train_data,
+    dev_data,
+    device,
+    pos_weight,
+    loss_fn,
+    epochs,
+    patience,
+    learning_rate,
+    weight_decay,
+    warmup_ratio,
+    gamma_neg,
+    gamma_pos,
+    clip):
     """
     Train the model with early stopping based on development Macro MCC.
 
@@ -553,19 +562,16 @@ def train_model(model, train_data, dev_data, device, pos_weight, loss_fn):
     the trained model.
     """
 
-    # Number of complete passes through the training dataset.
-    epochs = 10
-
     # Initialize the AdamW optimizer.
     # AdamW is recommended for Transformer-based models because it decouples
     # weight decay from the gradient update, leading to better regularization.
-    optimizer = AdamW(model.parameters(), lr=1.5e-5)
+    optimizer = AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
 
     # Total number of training steps
     total_steps = len(train_data) * epochs
 
     # Use warmup_ratio of the training steps for warm-up
-    warmup_steps = int(0.10 * total_steps)
+    warmup_steps = int(warmup_ratio * total_steps)
 
     # Linear warm-up followed by linear learning-rate decay
     scheduler = get_linear_schedule_with_warmup(
@@ -583,14 +589,14 @@ def train_model(model, train_data, dev_data, device, pos_weight, loss_fn):
     elif loss_fn == "ASL":
 
         criterion = AsymmetricLossMultiLabel(
-            gamma_pos=0.0,
-            gamma_neg=4.0,
-            clip=0.05
+            gamma_pos=gamma_pos,
+            gamma_neg=gamma_neg,
+            clip=clip
         )
 
-    # Number of consecutive epochs without improvement
-    # before training is stopped.
-    patience = 2
+    else:
+    
+        raise ValueError(f"Unknown loss function: {loss_fn}")
 
     # Track the best development MCC seen so far
     best_dev_mcc = -float("inf")
@@ -922,25 +928,68 @@ def get_args():
     parser.add_argument("--seed", type=int, default=11711)
     parser.add_argument("--use_gpu", action="store_true")
 
+    # ------------------------------------------------------------
+    # Training hyperparameters
+    # ---------------------------------------------------------
+
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=10,
+        help="Maximum number of training epochs"
+    )
+
+    parser.add_argument(
+        "--patience",
+        type=int,
+        default=2,
+        help="Number of epochs without improvement before early stopping"
+    )
+
+    parser.add_argument(
+        "--learning_rate",
+        type=float,
+        default=1.5e-5,
+        help="Learning rate for AdamW"
+    )
+
+    parser.add_argument(
+        "--weight_decay",
+        type=float,
+        default=0.01,
+        help="Weight decay for AdamW"
+    )
+
+    parser.add_argument(
+        "--warmup_ratio",
+        type=float,
+        default=0.10,
+        help="Fraction of training steps used for learning-rate warmup"
+    )
+
+    parser.add_argument(
+        "--max_length",
+        type=int,
+        default=512,
+        help="Maximum token sequence length"
+    )
+
+    parser.add_argument(
+        "--batch_size",
+        type=int,
+        default=4,
+        help="Training/evaluation batch size"
+    )
+
+    # ------------------------------------------------------------
+    # Model hyperparameters
+    # ------------------------------------------------------------
+
     parser.add_argument(
         "--dropout",
         type=float,
         default=0.2,
         help="Dropout probability for the classification head"
-    )
-
-    parser.add_argument(
-        "--pooling",
-        type=str,
-        default="mean",
-        choices=["cls", "mean", "max", "eos"],
-        help="Pooling strategy for the classification head"
-    )
-
-    parser.add_argument(
-        "--contrastive",
-        action="store_true",
-        help="Enable contrastive pretraining before classification training"
     )
 
     parser.add_argument(
@@ -951,12 +1000,55 @@ def get_args():
     )
 
     parser.add_argument(
+        "--pooling",
+        type=str,
+        default="mean",
+        choices=["cls", "mean", "max", "eos"],
+        help="Pooling strategy for the classification head"
+    )
+
+    # ------------------------------------------------------------
+    # Loss
+    # ------------------------------------------------------------
+
+    parser.add_argument(
         "--loss",
         type=str,
         choices=["BCE", "ASL"],
         default="BCE",
         help="Loss function: BCE (BCEWithLogitsLoss) or ASL (AsymmetricLoss)"
     )
+
+    parser.add_argument(
+        "--asl_gamma_pos",
+        type=float,
+        default=0.0,
+        help="ASL positive focusing parameter"
+    )
+
+    parser.add_argument(
+        "--asl_gamma_neg",
+        type=float,
+        default=4.0,
+        help="ASL negative focusing parameter"
+    )
+
+    parser.add_argument(
+        "--asl_clip",
+        type=float,
+        default=0.05,
+        help="ASL probability clipping value"
+    )
+
+    parser.add_argument(
+        "--contrastive",
+        action="store_true",
+        help="Enable contrastive pretraining before classification training"
+    )
+
+    # ------------------------------------------------------------
+    # Contrastive learning
+    # ------------------------------------------------------------
 
     args = parser.parse_args()
     return args
@@ -1112,9 +1204,9 @@ def finetune_paraphrase_detection(args):
     # Tokenize
     # ------------------------------------------------------------   
 
-    train_data = transform_data(train_dataset)
-    dev_data = transform_data(dev_dataset)
-    test_data = transform_data(test_dataset)
+    train_data = transform_data(train_dataset, max_length=args.max_length, batch_size=args.batch_size)
+    dev_data = transform_data(dev_dataset, max_length=args.max_length, batch_size=args.batch_size)
+    test_data = transform_data(test_dataset, max_length=args.max_length, batch_size=args.batch_size)
 
     print(f"Loaded {len(train_dataset)} training samples.")
 
@@ -1122,12 +1214,22 @@ def finetune_paraphrase_detection(args):
     # Train
     # ------------------------------------------------------------
 
-    model = train_model(model,
-        train_data,
-        dev_data,
-        device,
-        pos_weight,
-        loss_fn=args.loss)
+    model = train_model(
+        model=model,
+        train_data=train_data,
+        dev_data=dev_data,
+        device=device,
+        pos_weight=pos_weight,
+        loss_fn=args.loss,
+        epochs=args.epochs,
+        patience=args.patience,
+        learning_rate=args.learning_rate,
+        weight_decay=args.weight_decay,
+        warmup_ratio=args.warmup_ratio,
+        gamma_pos=args.asl_gamma_pos,
+        gamma_neg=args.asl_gamma_neg,
+        clip=args.asl_clip
+    )
 
     print("Training finished.")
 
@@ -1160,7 +1262,7 @@ def finetune_paraphrase_detection(args):
         ignore_index=True
     )
 
-    combined_train_dev_data = transform_data(combined_dataset)
+    combined_train_dev_data = transform_data(combined_dataset, max_length=args.max_length, batch_size=args.batch_size)
 
     optimal_thresholds = find_optimal_thresholds(
         model,
