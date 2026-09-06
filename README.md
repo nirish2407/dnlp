@@ -32,11 +32,11 @@ The repository contains our implementations, training and evaluation procedures,
 -   **Group team leader:** Nirish Samant
     
 -   **Group members:**
-    - Ajay Singh Dhillon
-    - Mahmoud Abdellahi (m-mahmoud-mohamed)
-    - Mohammad Hasnain Imtiyazali Sayyed
-    - Nirish Samant
-    - Praveen Babu Geddada
+    - Ajay Singh Dhillon (ajaysingh.dhillon@stud.uni-goettingen.de)
+    - Mahmoud Abdellahi (mahmoud.abdellahi@stud.uni-goettingen.de)
+    - Hasnain Sayyed (m.sayyed@stud.uni-goettingen.de)
+    - Nirish Samant (nirish.samant@stud.uni-goettingen.de)
+    - Praveen Babu Geddada (p.geddada@stud.uni-goettingen.de)
 
 # Group Member Contributions
 
@@ -44,11 +44,11 @@ The repository contains our implementations, training and evaluation procedures,
 
 | **Group Member Name**                          |  **Contribution**                                                                   |
 |:-----------------------------------------------|:------------------------------------------------------------------------------------|
-| **Mohammad Hasnain Imtiyazali Sayyed**         | 1) Sentiment Analysis (SST)                                                         |
-| **Ajay Singh Dhillon**                         | 2) Semantic Textual Similarity (STS)                                                |
-| **Mahmoud Abdellahi** ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 6) BONUS Multitask Classification (SST + QQP + STS) |
-| **Nirish Samant**                              | 4) ETPC BART Paraphrase Type Detection, minBERT Paraphrase Type Detection           |
-| **Praveen Babu Geddada**                       | 5) ETPC BART Paraphrase Type Generation                                             |
+| Hasnain Sayyed ([Hasnain01-hub](https://github.com/Hasnain01-hub)) | 1) Sentiment Analysis (SST) |
+| Ajay Singh Dhillon ([Ajaysdhillon](https://github.com/Ajaysdhillon)) | 2) Semantic Textual Similarity (STS) |
+| Mahmoud Abdellahi ([m-mahmoud-mohamed](https://github.com/m-mahmoud-mohamed)) | 3) Quora Paraphrase Detection (QQP), 7) BONUS D.2 Multitask Classification (SST + QQP + STS) |
+| Nirish Samant ([nirish2407](https://github.com/nirish2407)) | 4) ETPC BART Paraphrase Type Detection, 6) BONUS D.1 minBERT Paraphrase Type Detection |
+| Praveen Babu Geddada ([Gpraveenbabu](https://github.com/Gpraveenbabu)) | 5) ETPC BART Paraphrase Type Generation |
 
 <br>
 
@@ -1296,9 +1296,27 @@ Training was stopped after 10 epochs because the Dev MCC did not improve for 2 c
 
 # 5) BART Paraphrase Type Generation
 
-# 6) BONUS: Multitask Classification (SST + QQP + STS in one model)
+# 6) BONUS D.1: minBERT Paraphrase Type Detection
 
 ## 6.1) Task Description
+
+## 6.2) Training and Execution
+
+## 6.3) Baseline Implementation (Part 01)
+
+## 6.4) Experiments (Part 02)
+
+## 6.5) Methodology (Improvements Part 02)
+
+## 6.6) Results
+
+## 6.7) Visualizations
+
+## 6.8) References
+
+# 7) BONUS D.2: Multitask Classification (SST + QQP + STS in one model)
+
+## 7.1) Task Description
 
 Appendix D.2 asks for **one model that performs sentiment classification,
 paraphrase detection and semantic textual similarity simultaneously**, and for a
@@ -1317,7 +1335,7 @@ Two questions are asked beyond the required baseline:
    features, a Mixture-of-Experts layer should let the model allocate capacity
    per task instead of sharing one dense pathway.
 
-## 6.2) Training and Execution
+## 7.2) Training and Execution
 
 ```bash
 # Multitask baseline and the sampling study
@@ -1341,9 +1359,9 @@ Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
 same number of optimizer updates for every sampling schedule so that the
 schedule and not the compute budget is what changes. 22 training runs in total.
 
-## 6.3) Baseline Implementation
+## 7.3) Baseline Implementation
 
-### 6.3.1) Model Configuration
+### 7.3.1) Model Configuration
 
 | Component | Setting |
 |---|---|
@@ -1357,7 +1375,7 @@ schedule and not the compute budget is what changes. 22 training runs in total.
 Sentence-pair tasks reuse the QQP cross-encoding, `[CLS] a [SEP] b [SEP]` with
 segment IDs, so QQP and STS see an identical input format.
 
-### 6.3.2) Baseline Results
+### 7.3.2) Baseline Results
 
 | Model | SST acc. | QQP acc. | STS Pearson | Mean |
 |---|---:|---:|---:|---:|
@@ -1366,9 +1384,9 @@ segment IDs, so QQP and STS see an identical input format.
 
 All values are means over the three seeds.
 
-## 6.4) Experiments
+## 7.4) Experiments
 
-### 6.4.1) Does multitask training help at all?
+### 7.4.1) Does multitask training help at all?
 
 **It does not beat three separate models on the mean, and it does not lose
 either.** What it does is *redistribute*:
@@ -1387,7 +1405,7 @@ crowded out.
 The argument for the multitask model is therefore not accuracy. It is that it
 reaches the same mean with **one 109.5M encoder instead of three**.
 
-### 6.4.2) How much should the largest task dominate?
+### 7.4.2) How much should the largest task dominate?
 
 Task `i` is sampled with probability proportional to `n_i^α`. Three canonical
 settings were compared at a fixed update budget.
@@ -1401,7 +1419,7 @@ settings were compared at a fixed update budget.
 non-overlapping distributions. This is the one intervention in the bonus task
 that survives replication, and it is the improvement this section claims.
 
-### 6.4.3) Dense example-level experts (Ma et al., 2018)
+### 7.4.3) Dense example-level experts (Ma et al., 2018)
 
 Four adapters above the pooled representation separate *capacity* from
 *routing*: a single expert, a parameter-matched dense MLP, a shared-gate OMoE,
@@ -1419,7 +1437,7 @@ MMoE beats the parameter-matched dense control by 0.005, which is the claim Ma
 et al. make. Over three seeds, however, its advantage disappears
 (0.7617 ± 0.0039 against 0.7620 ± 0.0002 for the plain shared encoder).
 
-### 6.4.4) Sparse Mixture-of-Experts inside the encoder (negative result)
+### 7.4.4) Sparse Mixture-of-Experts inside the encoder (negative result)
 
 The main architectural work is a **Mixtral-style sparse Mixture-of-Experts
 encoder** in `moe.py`. In the top four encoder layers the dense feed-forward
@@ -1458,7 +1476,7 @@ variant — costs 0.011. **Sparse routing is not free capacity**; what carries t
 result is the pretrained feed-forward weights being replicated into every
 expert.
 
-### 6.4.5) The load-balancing loss decides whether experts specialise
+### 7.4.5) The load-balancing loss decides whether experts specialise
 
 The Switch Transformer auxiliary loss exists for systems reasons: it keeps
 expert-parallel training inside a fixed per-expert capacity. This
@@ -1494,7 +1512,7 @@ The router does **not** separate the three tasks. It separates
 elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 0.004, indistinguishable from noise.
 
-## 6.5) Summary of All Experiments
+## 7.5) Summary of All Experiments
 
 | Experiment | Configuration | Mean ± SD | Seeds |
 |---|---|---:|---:|
@@ -1514,7 +1532,7 @@ elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 | Sparse MoE, random init | | 0.7579 | 1 |
 | Sparse MoE, split init | | 0.7507 | 1 |
 
-## 6.6) Results
+## 7.6) Results
 
 | **BONUS D.2 — multitask SST + QQP + STS** | **SST acc.** | **QQP acc.** | **STS Pearson** | **Mean** |
 |---|---:|---:|---:|---:|
@@ -1532,7 +1550,7 @@ contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
 study are in [`docs/bonus-d2-multitask.md`](docs/bonus-d2-multitask.md#results).
 
-## 6.7) Visualizations
+## 7.7) Visualizations
 
 The same six configurations plotted **per seed** rather than averaged. Each
 line is one seed:
@@ -1578,7 +1596,7 @@ The 0.001 setting is reported in the accuracy table above; its routing report
 was not captured, so it is deliberately absent from this plot rather than
 interpolated.
 
-## 6.8) Analysis
+## 7.8) Analysis
 
 Both starting expectations were wrong, and finding that out required
 replication rather than a better model.
@@ -1610,7 +1628,7 @@ That is the most transferable finding here: **at this scale the standard
 sparse-MoE recipe changes what the model *does* without changing what it
 *scores*.**
 
-## 6.9) References
+## 7.9) References
 
 - Liu et al. (2019), [Multi-Task Deep Neural Networks for Natural Language Understanding](https://aclanthology.org/P19-1441/).
 - Ma et al. (2018), [Modeling Task Relationships in Multi-task Learning with Multi-gate Mixture-of-Experts](https://doi.org/10.1145/3219819.3220007).
@@ -1627,19 +1645,19 @@ Artificial intelligence assisted the development of this project. The
 disclosure framework is [AI Usage Cards](https://ai-cards.org/); the
 group publishes the project-specific card and links it here.
 
-📄 **[1) Sentiment Analysis (SST)](./AI_Usage_Cards/1_Sentiment_Analysis_(SST).pdf)**
+📄 **[1) Sentiment Analysis (SST) - Hasnain Sayyed](./AI_Usage_Cards/1_Sentiment_Analysis_(SST).pdf)**
 
-📄 **[2) Semantic Textual Similarity (STS)](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
+📄 **[2) Semantic Textual Similarity (STS) - Ajay Singh Dhillon](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
 
-📄 **[3) Quora Paraphrase Detection (QQP)](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
+📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
 
-📄 **[4) BART Paraphrase Type Detection](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
+📄 **[4) BART Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
 
-📄 **[5) BART Paraphrase Type Generation](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
+📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
 
-📄 **[6) minBERT Paraphrase Type Detection](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
+📄 **[6) minBERT Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
 
-📄 **[7) Multitask Classification (SST + QQP + STS)](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
+📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
 
 **What AI was used for:** literature discovery, experiment planning,
 implementation review, test design, debugging, organising results, and writing
@@ -1650,7 +1668,7 @@ official test labels, did not select any model using the official test split,
 and did not edit prediction values by hand.
 
 Each member remains responsible for the code and claims in their own section,
-and completes their own declaration above before submission.
+and completes their own declaration above.
 
 # Acknowledgement
 
