@@ -149,6 +149,110 @@ class BartWithClassifier(nn.Module):
 
         return logits
 
+class AsymmetricLossMultiLabel(nn.Module):
+    """
+    Asymmetric Loss for multi-label classification.
+
+    gamma_pos: focusing parameter for positive labels
+    gamma_neg: focusing parameter for negative labels
+    clip: probability margin applied to negative samples
+    """
+
+    def __init__(
+        self,
+        gamma_pos=0.0,
+        gamma_neg=4.0,
+        clip=0.05,
+        eps=1e-8,
+        disable_torch_grad_focal_loss=True
+    ):
+        super().__init__()
+
+        self.gamma_pos = gamma_pos
+        self.gamma_neg = gamma_neg
+        self.clip = clip
+        self.eps = eps
+        self.disable_torch_grad_focal_loss = disable_torch_grad_focal_loss
+
+    def forward(self, logits, targets):
+
+        # --------------------------------------------------
+        # Probabilities
+        # --------------------------------------------------
+
+        xs_pos = torch.sigmoid(logits)
+        xs_neg = 1.0 - xs_pos
+
+        # --------------------------------------------------
+        # Asymmetric clipping
+        # --------------------------------------------------
+
+        if self.clip is not None and self.clip > 0:
+
+            xs_neg = (
+                xs_neg + self.clip
+            ).clamp(max=1.0)
+
+        # --------------------------------------------------
+        # Basic BCE
+        # --------------------------------------------------
+
+        loss_pos = targets * torch.log(
+            xs_pos.clamp(min=self.eps)
+        )
+
+        loss_neg = (1.0 - targets) * torch.log(
+            xs_neg.clamp(min=self.eps)
+        )
+
+        loss = loss_pos + loss_neg
+
+        # --------------------------------------------------
+        # Asymmetric focusing
+        # --------------------------------------------------
+
+        if self.gamma_neg > 0 or self.gamma_pos > 0:
+
+            if self.disable_torch_grad_focal_loss:
+                with torch.no_grad():
+
+                    pt = (
+                        xs_pos * targets
+                        + xs_neg * (1.0 - targets)
+                    )
+
+                    one_sided_gamma = (
+                        self.gamma_pos * targets
+                        + self.gamma_neg * (1.0 - targets)
+                    )
+
+                    asymmetric_weight = torch.pow(
+                        1.0 - pt,
+                        one_sided_gamma
+                    )
+
+            else:
+
+                pt = (
+                    xs_pos * targets
+                    + xs_neg * (1.0 - targets)
+                )
+
+                one_sided_gamma = (
+                    self.gamma_pos * targets
+                    + self.gamma_neg * (1.0 - targets)
+                )
+
+                asymmetric_weight = torch.pow(
+                    1.0 - pt,
+                    one_sided_gamma
+                )
+
+            loss *= asymmetric_weight
+
+        # Mean over batch and labels
+        return -loss.mean()
+
 def calculate_pos_weights(dataset):
     """
     Calculate one positive-class weight for each of the 26 paraphrase types.
@@ -441,7 +545,7 @@ def transform_data(dataset, max_length=512):
     # Return the prepared DataLoader.
     return loader
 
-def train_model(model, train_data, dev_data, device, pos_weight):
+def train_model(model, train_data, dev_data, device, pos_weight, loss_fn):
     """
     Train the model with early stopping based on development Macro MCC.
 
@@ -470,9 +574,19 @@ def train_model(model, train_data, dev_data, device, pos_weight):
         num_training_steps=total_steps
     )
 
-    criterion = nn.BCEWithLogitsLoss(
-        pos_weight=pos_weight.to(device)
-    )
+    if loss_fn == "BCE":
+
+        criterion = nn.BCEWithLogitsLoss(
+            pos_weight=pos_weight.to(device)
+        )
+
+    elif loss_fn == "ASL":
+
+        criterion = AsymmetricLossMultiLabel(
+            gamma_pos=0.0,
+            gamma_neg=4.0,
+            clip=0.05
+        )
 
     # Number of consecutive epochs without improvement
     # before training is stopped.
@@ -836,6 +950,14 @@ def get_args():
         help="Hidden size of the additional classification layer"
     )
 
+    parser.add_argument(
+        "--loss",
+        type=str,
+        choices=["BCE", "ASL"],
+        default="BCE",
+        help="Loss function: BCE (BCEWithLogitsLoss) or ASL (AsymmetricLoss)"
+    )
+
     args = parser.parse_args()
     return args
 
@@ -1000,7 +1122,12 @@ def finetune_paraphrase_detection(args):
     # Train
     # ------------------------------------------------------------
 
-    model = train_model(model, train_data, dev_data, device, pos_weight)
+    model = train_model(model,
+        train_data,
+        dev_data,
+        device,
+        pos_weight,
+        loss_fn=args.loss)
 
     print("Training finished.")
 

@@ -1265,6 +1265,27 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 
 **Final development performance:** Dev Accuracy = **0.906**, Dev MCC = **0.222**.
 
+### 4.5.12) Asymmetric Loss
+
+**Motivation:** In the previous configuration, `BCEWithLogitsLoss` with class-specific positive weights was used for the highly imbalanced multi-label classification task. Since each example contains only a subset of the 26 paraphrase types, the large number of negative labels can dominate the training signal. Asymmetric Loss (ASL) is introduced to reduce the influence of easy negative examples while retaining the contribution of positive labels. The loss uses asymmetric focusing with `gamma_pos=0.0` and `gamma_neg=4.0`, together with probability clipping of `0.05` for negative labels. Unlike the BCE configuration, the previously calculated `pos_weight` values are not applied when ASL is used.
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 0.1098 | 0.5362 | 0.0069 | 0.6397 | 0.0696 | New best |
+| 2 | 0.1031 | 0.5096 | 0.0404 | 0.7773 | 0.1284 | New best |
+| 3 | 0.0978 | 0.5612 | 0.0991 | 0.8599 | 0.1444 | New best |
+| 4 | 0.0915 | 0.6432 | 0.1974 | 0.8843 | 0.1712 | New best |
+| 5 | 0.0824 | 0.7186 | 0.3000 | 0.8933 | 0.1806 | New best |
+| 6 | 0.0712 | 0.7591 | 0.3926 | 0.9005 | 0.1980 | New best |
+| 7 | 0.0615 | 0.7919 | 0.4399 | 0.9012 | 0.2016 | New best |
+| **8** | **0.0533** | **0.8146** | **0.4571** | **0.9023** | **0.2202** | **New best** |
+| 9 | 0.0470 | 0.8315 | 0.4737 | 0.9043 | 0.2164 | No improvement (1/2) |
+| 10 | 0.0432 | 0.8512 | 0.5064 | 0.9049 | 0.2190 | No improvement (2/2) |
+
+Training was stopped after 10 epochs because the Dev MCC did not improve for 2 consecutive epochs. The best model was restored from **Epoch 8**, which achieved a **Dev MCC of 0.2202**.
+
+**Final development performance:** Dev Accuracy = **0.902**, Dev MCC = **0.220**.
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
