@@ -49,6 +49,20 @@ BERT_HIDDEN_SIZE = 768
 N_SENTIMENT_CLASSES = 5
 
 
+def masked_mean_pool(hidden_states, attention_mask):
+    """
+    Mean over the sequence, ignoring padding. [batch, seq, hidden] -> [batch, hidden].
+
+    Kept at module level (not a method) so the analysis scripts can import it and
+    pool a checkpoint the same way it was trained.
+    """
+    mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)
+    summed = (hidden_states * mask).sum(dim=1)
+    # clamp or an all-padding row divides by zero
+    counts = mask.sum(dim=1).clamp(min=1e-9)
+    return summed / counts
+
+
 class MultitaskBERT(nn.Module):
     """
     This module should use BERT for these tasks:
@@ -62,10 +76,20 @@ class MultitaskBERT(nn.Module):
     def __init__(self, config):
         super(MultitaskBERT, self).__init__()
 
-        # Load pre-trained BERT model
-        self.bert = BertModel.from_pretrained(
-            "bert-base-uncased", local_files_only=config.local_files_only
-        )
+        # Careful with the two dropouts. config.hidden_dropout_prob is only OUR
+        # dropout layer (self.dropout, used by the heads) -- it never reaches
+        # BERT's internal layers, which read their rate off the pretrained
+        # BertConfig and default to 0.1. bert_dropout is the one that actually
+        # overrides that. Leaving it None keeps the pretrained value.
+        bert_kwargs = {"local_files_only": config.local_files_only}
+        bert_dropout = getattr(config, "bert_dropout", None)
+        if bert_dropout is not None:
+            bert_kwargs["hidden_dropout_prob"] = bert_dropout
+        self.bert = BertModel.from_pretrained("bert-base-uncased", **bert_kwargs)
+
+        # None means last_hidden_state, which is what every checkpoint from
+        # before this option existed will get via the getattr fallback.
+        self.readout_layer = getattr(config, "readout_layer", None)
 
         # Freeze BERT parameters for pretraining, unfreeze for finetuning
         for param in self.bert.parameters():
@@ -73,6 +97,21 @@ class MultitaskBERT(nn.Module):
                 param.requires_grad = False
             elif config.option == "finetune":
                 param.requires_grad = True
+
+        # Freeze embeddings + the bottom N blocks. The layer analysis showed
+        # layers 1-3 barely move under STS finetuning anyway, so that capacity
+        # was mostly just available for memorising. 0 = train everything.
+        freeze_layers = getattr(config, "freeze_bert_layers", 0)
+        if config.option == "finetune" and freeze_layers > 0:
+            for module in (
+                self.bert.word_embedding, self.bert.pos_embedding,
+                self.bert.tk_type_embedding, self.bert.embed_layer_norm,
+            ):
+                for param in module.parameters():
+                    param.requires_grad = False
+            for layer in self.bert.bert_layers[:freeze_layers]:
+                for param in layer.parameters():
+                    param.requires_grad = False
 
         # A config without `task` was written by the original training loop,
         # before the heads became task-conditional. Rebuild exactly what that
@@ -226,8 +265,30 @@ class MultitaskBERT(nn.Module):
             # Parameter-free head: cosine of the two pooled sentence vectors,
             # rescaled from [-1, 1] to the [0, 5] STS label range. This is the
             # single-task STS model and carries no standardization.
-            pool1 = self.forward(input_ids_1, attention_mask_1)
-            pool2 = self.forward(input_ids_2, attention_mask_2)
+            #
+            # Mean pooling here instead of forward()'s pooler_output -- mean beat
+            # CLS at every layer in the pooling study (see the STS section of the
+            # README). Only this head does this, the others still use forward().
+            #
+            # The two branches look redundant but aren't, don't merge them.
+            # hidden_states[i] is block i+1's output (bert.py's encode() appends
+            # after each block and doesn't prepend the embeddings like huggingface
+            # does), so hidden_states[11] really is last_hidden_state. BUT asking
+            # for output_hidden_states keeps all 12 layers around on every forward
+            # pass, and tunedC etc. were trained without paying that, so the None
+            # path has to stay exactly as it was.
+            if self.readout_layer is None:
+                out1 = self.bert(input_ids_1, attention_mask_1)
+                out2 = self.bert(input_ids_2, attention_mask_2)
+                hidden1 = out1["last_hidden_state"]
+                hidden2 = out2["last_hidden_state"]
+            else:
+                out1 = self.bert(input_ids_1, attention_mask_1, output_hidden_states=True)
+                out2 = self.bert(input_ids_2, attention_mask_2, output_hidden_states=True)
+                hidden1 = out1["hidden_states"][self.readout_layer - 1]
+                hidden2 = out2["hidden_states"][self.readout_layer - 1]
+            pool1 = masked_mean_pool(hidden1, attention_mask_1)
+            pool2 = masked_mean_pool(hidden2, attention_mask_2)
             return (F.cosine_similarity(pool1, pool2, dim=-1) + 1.0) * 2.5
 
         if self.similarity_classifier is None:
@@ -421,9 +482,8 @@ def train_multitask(args):
             collate_fn=sst_dev_data.collate_fn,
         )
 
-    # STS dataset — semantic textual similarity (regression task)
+    # STS — regression, so isRegression=True to get float labels not class indices
     if args.task == "sts" or args.task == "multitask":
-        # isRegression=True ensures labels are treated as floats not class indices
         sts_train_data = SentencePairDataset(sts_train_data, args, isRegression=True)
         sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
 
@@ -464,6 +524,9 @@ def train_multitask(args):
         "data_dir": ".",
         "option": args.option,
         "local_files_only": args.local_files_only,
+        "bert_dropout": args.bert_dropout,
+        "freeze_bert_layers": args.freeze_bert_layers,
+        "readout_layer": args.readout_layer,
     }
 
     config = SimpleNamespace(**config)
@@ -481,13 +544,51 @@ def train_multitask(args):
     print(f"Training task: {args.task}", flush=True)
 
     model = MultitaskBERT(config)
+    # Optionally warm-start BERT from an earlier checkpoint (e.g. the NLI
+    # bi-encoder) instead of vanilla bert-base-uncased. Only bert.* is copied;
+    # the task heads stay freshly initialised, and requires_grad set by
+    # freeze_bert_layers in __init__ is unaffected by loading weights.
+    # Default None = untouched behaviour for every existing run.
+    if args.init_from_checkpoint:
+        saved_init = torch.load(
+            args.init_from_checkpoint, map_location="cpu", weights_only=False
+        )
+        bert_weights = {
+            k[len("bert."):]: v
+            for k, v in saved_init["model"].items()
+            if k.startswith("bert.")
+        }
+        model.bert.load_state_dict(bert_weights)
+        print(
+            f"Initialised BERT from {args.init_from_checkpoint} "
+            f"({len(bert_weights)} tensors); task heads left fresh.",
+            flush=True,
+        )
     model = model.to(device)
 
     lr = args.lr
-    optimizer = AdamW(model.parameters(), lr=lr)
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    num_frozen = sum(1 for p in model.parameters() if not p.requires_grad)
+    print(
+        f"Trainable parameter tensors: {len(trainable)} "
+        f"({sum(p.numel() for p in trainable):,} params); frozen tensors: {num_frozen}",
+        flush=True,
+    )
+    optimizer = AdamW(trainable, lr=lr, weight_decay=args.weight_decay)
+    # Linear warmup only; multiplier is permanently 1.0 when warmup_steps=0, so
+    # this is a no-op against every existing run's lr schedule.
+    warmup_steps = max(1, args.warmup_steps)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps) if args.warmup_steps > 0 else 1.0,
+    )
     best_dev_acc = float("-inf")
+    best_epoch = 0
+    epochs_without_improvement = 0
 
     print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
+    if args.patience > 0:
+        print(f"Early stopping enabled: patience={args.patience} epochs.", flush=True)
 
     # Training loop
     for epoch in range(args.epochs):
@@ -514,13 +615,14 @@ def train_multitask(args):
                 logits = model.predict_sentiment(b_ids, b_mask)
                 loss = F.cross_entropy(logits, b_labels.view(-1))
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
+                scheduler.step()
 
                 train_loss += loss.item()
                 num_batches += 1
 
-        # STS training — MSE loss for regression (predicting similarity score 0-5)
+        # STS — MSE against the 0-5 gold score
         if args.task == "sts" or args.task == "multitask":
             for batch in tqdm(
                 sts_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
@@ -535,11 +637,11 @@ def train_multitask(args):
                 logits = model.predict_similarity(
                     b_ids_1, b_mask_1, b_ids_2, b_mask_2
                 )
-                # MSE loss since STS is a regression task
                 loss = F.mse_loss(logits, b_labels)
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
+                scheduler.step()
 
                 train_loss += loss.item()
                 num_batches += 1
@@ -561,6 +663,7 @@ def train_multitask(args):
                 )
                 loss.backward()
                 optimizer.step()
+                scheduler.step()
                 train_loss += loss.item()
                 num_batches += 1
 
@@ -610,10 +713,28 @@ def train_multitask(args):
             flush=True,
         )
 
-        # Save model checkpoint if dev performance improved
         if dev_acc > best_dev_acc:
             best_dev_acc = dev_acc
+            best_epoch = epoch + 1
+            epochs_without_improvement = 0
             save_model(model, optimizer, args, config, args.filepath)
+        else:
+            epochs_without_improvement += 1
+            # patience=0 turns early stopping off, which is the original
+            # behaviour (run every epoch, keep the best checkpoint)
+            if args.patience > 0 and epochs_without_improvement >= args.patience:
+                print(
+                    f"Early stopping after epoch {epoch + 1}: no dev improvement in "
+                    f"{epochs_without_improvement} epoch(s).",
+                    flush=True,
+                )
+                break
+
+    print(
+        f"Best dev {args.task} score: {best_dev_acc:.4f} at epoch {best_epoch:02} "
+        f"(checkpoint: {args.filepath})",
+        flush=True,
+    )
 
 
 def train_multitask_v2_entry(args):
@@ -642,8 +763,9 @@ def run_training(args):
             "multitask objective (it reports a fixed 0.0 for the metric)."
         )
     print(
-        "engine=legacy: AdamW(lr) with no weight decay and no scheduler; "
-        "--weight_decay, --warmup_ratio and --early_stop_* are ignored.",
+        "engine=legacy: AdamW(lr) with --weight_decay and an optional linear "
+        "--warmup_steps schedule; --warmup_ratio and --early_stop_* are v2-only "
+        "and ignored here, use --patience instead.",
         flush=True,
     )
     return train_multitask(args)
@@ -742,6 +864,11 @@ def get_args():
         "--option",
         choices=("pretrain", "finetune"),
         default="pretrain",
+    )
+    pre_parser.add_argument(
+        "--engine",
+        choices=("legacy", "v2"),
+        default="legacy",
     )
     args, _ = pre_parser.parse_known_args()
 
@@ -849,6 +976,67 @@ def get_args():
         type=float,
         help="learning rate, default lr for 'pretrain': 1e-3, 'finetune': 1e-5",
         default=1e-3 if args.option == "pretrain" else 1e-5,
+    )
+    parser.add_argument(
+        "--bert_dropout",
+        type=float,
+        help="override BERT's internal hidden_dropout_prob (pretrained default: 0.1). "
+             "Unlike --hidden_dropout_prob this actually reaches the transformer blocks.",
+        default=None,
+    )
+    parser.add_argument(
+        "--weight_decay",
+        type=float,
+        help="decoupled weight decay for AdamW. Read by both engines: legacy "
+             "defaults to 0.0 (plain Adam, the original behaviour), v2 defaults "
+             "to 0.01 (its own default optimizer setting).",
+        default=0.0 if args.engine != "v2" else 0.01,
+    )
+    parser.add_argument(
+        "--freeze_bert_layers",
+        type=int,
+        help="freeze the embeddings and the lowest N transformer blocks (0 = train all)",
+        default=0,
+    )
+    parser.add_argument(
+        "--readout_layer",
+        type=int,
+        default=None,
+        choices=range(1, 13),
+        help="which layer predict_similarity pools from, 1-indexed. STS only, the "
+             "other heads don't care. Default None = last_hidden_state via the "
+             "original code path, so old checkpoints stay reproducible.",
+    )
+    parser.add_argument(
+        "--init_from_checkpoint",
+        type=str,
+        default=None,
+        help="warm-start BERT from another checkpoint's bert.* weights (e.g. the NLI "
+             "bi-encoder from nli_pretrain.py) instead of vanilla bert-base-uncased. "
+             "Task heads are still initialised fresh. Default None = normal behaviour.",
+    )
+    parser.add_argument(
+        "--patience",
+        type=int,
+        help="stop after this many epochs without dev improvement (0 = disabled, "
+             "run all epochs and keep the best checkpoint)",
+        default=0,
+    )
+    parser.add_argument(
+        "--warmup_steps",
+        type=int,
+        help="linearly ramp lr from 0 to --lr over this many optimizer steps, then "
+             "hold constant (no decay). Useful when continuing from a checkpoint "
+             "pretrained on a different task, where a large lr step from the start "
+             "can disrupt what that stage learned. Default 0 = disabled, identical "
+             "to the original constant-lr behaviour.",
+        default=0,
+    )
+    parser.add_argument(
+        "--run_name",
+        type=str,
+        help="optional suffix for the checkpoint filename, to keep runs separate",
+        default="",
     )
     parser.add_argument("--local_files_only", action="store_true")
 
@@ -1016,7 +1204,6 @@ def get_args():
     parser.add_argument(
         "--warmup_ratio", type=float, default=0.06, help="0 disables the LR schedule"
     )
-    parser.add_argument("--weight_decay", type=float, default=0.01)
     parser.add_argument("--clip_grad", type=float, default=1.0, help="0 disables clipping")
     parser.add_argument(
         "--bf16", action="store_true", help="bf16 autocast on CUDA (A100-native)"
@@ -1112,26 +1299,35 @@ def get_args():
 
 if __name__ == "__main__":
     args = get_args()
-    # The tag must make the path unique: aug FLAGS alone are not enough, since
-    # e4/e5/e5b/e5c/e6 all pass --aug_closure and differ only in its parameters.
-    if args.exp_tag:
-        _tag = args.exp_tag
-    elif args.task == "multitask":
-        _tag = (
-            f"{args.mt_arch}-{args.mt_schedule}-a{args.mt_sampling_alpha}"
-            f"-tasks{args.mt_tasks.replace(',', '_')}"
-        )
+    if args.engine == "v2":
+        # The tag must make the path unique: aug FLAGS alone are not enough, since
+        # e4/e5/e5b/e5c/e6 all pass --aug_closure and differ only in its parameters.
+        if args.exp_tag:
+            _tag = args.exp_tag
+        elif args.task == "multitask":
+            _tag = (
+                f"{args.mt_arch}-{args.mt_schedule}-a{args.mt_sampling_alpha}"
+                f"-tasks{args.mt_tasks.replace(',', '_')}"
+            )
+        else:
+            _tag = (
+                f"{'-clo' if args.aug_closure else ''}{'-swp' if args.aug_swap else ''}"
+                f"{'-dneg' if args.aug_derived_neg else ''}"
+                f"-rd{args.rdrop_alpha}-paws{args.paws_ratio}"
+                f"-f{args.closure_frac}-w{args.closure_weight}-b{args.closure_balance}"
+            )
+        args.filepath = (
+            f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}"
+            f"-{args.para_mode}-ri{args.reinit_layers}-{_tag}-s{args.seed}.pt"
+        )  # save path
     else:
-        _tag = (
-            f"{'-clo' if args.aug_closure else ''}{'-swp' if args.aug_swap else ''}"
-            f"{'-dneg' if args.aug_derived_neg else ''}"
-            f"-rd{args.rdrop_alpha}-paws{args.paws_ratio}"
-            f"-f{args.closure_frac}-w{args.closure_weight}-b{args.closure_balance}"
+        # Legacy engine (SST/STS/ETPC). Empty --run_name reproduces the
+        # original path exactly, which is what every already-trained STS
+        # checkpoint and SLURM script on record depends on.
+        run_suffix = f"-{args.run_name}" if args.run_name else ""
+        args.filepath = (
+            f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}{run_suffix}.pt"
         )
-    args.filepath = (
-        f"models/{args.option}-{args.epochs}-{args.lr}-{args.task}"
-        f"-{args.para_mode}-ri{args.reinit_layers}-{_tag}-s{args.seed}.pt"
-    )  # save path
     seed_everything(args.seed)  # fix the seed for reproducibility
     # Create the output directories the launchers write into.
     os.makedirs("models", exist_ok=True)

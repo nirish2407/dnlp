@@ -1,0 +1,56 @@
+{
+  "residual": {
+    "cell": "layer12_mean_no_special",
+    "conditions": {
+      "tunedC": {
+        "estimate": 0.3844517630694893,
+        "ci_low": 0.33832005776814783,
+        "ci_high": 0.43019067752763646
+      },
+      "fromNLI": {
+        "estimate": 0.46276609997958595,
+        "ci_low": 0.41957811058641203,
+        "ci_high": 0.5042306058561693
+      }
+    },
+    "paired_differences": {
+      "fromNLI_minus_tunedC": {
+        "delta": 0.07831433691009665,
+        "ci_low": 0.03838623050509377,
+        "ci_high": 0.11893675433679274,
+        "excludes_zero": true
+      }
+    }
+  },
+  "cos_lexical": {
+    "cell": "layer12_mean_no_special",
+    "conditions": {
+      "tunedC": {
+        "estimate": 0.7047101022315173,
+        "ci_low": 0.675012384351914,
+        "ci_high": 0.731805798196288
+      },
+      "fromNLI": {
+        "estimate": 0.6869411659727541,
+        "ci_low": 0.6546351879472565,
+        "ci_high": 0.7165993543281345
+      }
+    },
+    "paired_differences": {
+      "fromNLI_minus_tunedC": {
+        "delta": -0.01776893625876319,
+        "ci_low": -0.044496363599700946,
+        "ci_high": 0.009620774186413803,
+        "excludes_zero": false
+      }
+    }
+  },
+  "_meta": {
+    "n_boot": 10000,
+    "seed": 11711,
+    "alpha": 0.05,
+    "baseline": "tunedC",
+    "cell": "layer12_mean_no_special",
+    "scope": "resamples dev examples with probe fits held fixed; does NOT capture probe-refit, training-seed, or checkpoint-selection variance"
+  }
+}

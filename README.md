@@ -460,6 +460,909 @@ Overall, the experiments showed that the original simple architecture was alread
 
 # 2) Semantic Textual Similarity (STS)
 
+## 2.1) Task Description
+
+**Semantic textual similarity** asks a simple question: given two sentences,
+how close are they in meaning? The answer is a number from 0 (the two
+sentences have nothing to do with each other) to 5 (they mean the same
+thing). "A man is playing a guitar" and "A person plays guitar" would score
+near the top. "A man is playing a guitar" and "A dog runs through a field"
+would score near the bottom.
+
+We use the STS-B dataset: 5,719 training pairs and 1,430 development pairs.
+Each gold score is the average of several human annotators' ratings, so the
+target is a consensus judgment rather than one person's opinion.
+
+Our model handles a pair like this. Each sentence goes through BERT
+separately, which turns it into one vector, a list of 768 numbers meant to
+capture what the sentence is about. We then measure the angle between the two
+vectors using **cosine similarity**, a standard way of asking "do these two
+lists of numbers point in the same direction?" that returns a value from -1
+to 1. The final line of `predict_similarity` rescales that to the label range
+with `(cos_sim + 1) * 2.5`.
+
+We report two scores, and the difference between them matters for reading
+everything below.
+
+- **Pearson correlation** asks whether our predicted numbers track the human
+  numbers on a straight line. It cares about the actual values.
+- **Spearman correlation** only asks whether we put the pairs in the same
+  *order* as the humans did. It ignores the exact values entirely.
+
+Spearman is the one we treat as primary. Our model's output is a rescaled
+cosine, and nothing in training pushes that cosine toward any particular
+numeric range, so comparing raw values between two systems is fragile in a way
+comparing rankings is not. If a system consistently orders pairs from least to
+most similar the way people do, it is doing the task well, whether or not its
+numbers happen to land on the 0 to 5 scale nicely. This is the standard
+argument in the sentence-embedding literature (Reimers and Gurevych, 2019).
+
+## 2.2) Training and Execution
+
+One caveat about reproducibility before the commands. The `logs/` directory in
+this repository is empty, so no training log survives for any STS run. The
+commands below were reconstructed from two independent sources that agree with
+each other: the `args` namespace that `multitask_classifier.py` saves inside
+every `.pt` checkpoint, and the SLURM scripts that were actually submitted
+(`run_sts_meanpool.sh`, `run_sts_tuned.sh`, `run_nli_pretrain.sh`,
+`run_sts_from_nli.sh`).
+
+Part 1 baseline:
+
+```bash
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 10 --lr 1e-5 --batch_size 32 \
+    --use_gpu --seed 11711
+```
+
+Best single-stage model, `tunedC`:
+
+```bash
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 6 --patience 3 --lr 1e-5 --batch_size 32 \
+    --bert_dropout 0.20 --weight_decay 0.05 --freeze_bert_layers 3 \
+    --use_gpu --seed 11711 --run_name tunedC \
+    --sts_dev_out predictions/bert/sts-similarity-dev-output-tunedC.csv \
+    --sts_test_out predictions/bert/sts-similarity-test-output-tunedC.csv
+```
+
+Best overall model, two stages. First train a sentence encoder on natural
+language inference data, then fine-tune that on STS-B:
+
+```bash
+# stage 1: NLI pretraining on SNLI + MultiNLI (942,069 pairs)
+python analysis/2_Semantic_Textual_Similarity/preprocess_nli.py
+python analysis/2_Semantic_Textual_Similarity/nli_pretrain.py \
+    --nli_train data/nli-train.csv --nli_dev data/nli-dev.csv \
+    --filepath models/nli-biencoder.pt \
+    --batch_size 32 --lr 2e-5 --epochs 1 --use_gpu
+
+# stage 2: STS-B fine-tune starting from that encoder
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 4 --patience 2 --lr 5e-6 --batch_size 32 \
+    --bert_dropout 0.20 --weight_decay 0.05 --warmup_steps 100 \
+    --init_from_checkpoint models/nli-biencoder.pt \
+    --use_gpu --seed 11711 --run_name fromNLI-unfrozen-warmup \
+    --sts_dev_out predictions/bert/sts-similarity-dev-output-fromNLI-unfrozen-warmup.csv \
+    --sts_test_out predictions/bert/sts-similarity-test-output-fromNLI-unfrozen-warmup.csv
+```
+
+The whole analysis suite behind section 2.4 is one command:
+
+```bash
+python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
+```
+
+That runs `lexical_baseline_check.py`, `pooling_geometry_analysis.py`,
+`residualized_probe_analysis.py`, `layer_analysis.py`, and
+`linear_alignment_probe.py` in sequence, writing into `analysis/2_Semantic_Textual_Similarity/diag/` and
+`analysis/2_Semantic_Textual_Similarity/plots/`.
+
+**Prediction files need regenerating before submission.** The files currently
+at `predictions/bert/sts-similarity-dev-output.csv` and the matching test file
+predate every tuned checkpoint, and no `*-tunedC*` or `*-fromNLI*` prediction
+file exists on disk. The submitted predictions do not currently come from our
+best model. Re-running the best checkpoint through `test_model()` with explicit
+output paths fixes this.
+
+## 2.3) Baseline Implementation (Part 01)
+
+The baseline inherits its sentence representation from the starter code
+without questioning it. BERT produces one vector per token, plus a special
+`[CLS]` token at the front, and then applies a small learned transformation to
+that `[CLS]` vector (a dense layer followed by tanh) to produce what BERT calls
+`pooler_output`. That transformation was trained during BERT's original
+pretraining for a completely different job, predicting whether one sentence
+follows another. We inherited it by default, and section 2.4.1 is largely about
+what happens when you check whether that default was a good idea.
+
+| Component | Setting |
+|---|---|
+| Encoder | minBERT `bert-base-uncased`, all layers fine-tuned |
+| Sentence representation | `pooler_output` (`[CLS]` → dense → tanh) |
+| Similarity computation | cosine similarity, rescaled to [0, 5] via `(cos_sim + 1) * 2.5` |
+| Optimizer | AdamW, no weight decay |
+| Learning rate | 1e-5 |
+| Batch size | 32 |
+| Epochs | 10 |
+| Loss | MSE against the gold score |
+| Seed | 11711 |
+
+| Metric | Value |
+|---|---:|
+| Development Pearson | **0.4636** |
+
+No per-epoch curve survives for this run, so we can report the final number
+and nothing about how it got there.
+
+## 2.4) Experiments (Part 02)
+
+**The shape of this section.** What follows is a chain, not a list. Each
+experiment exists because of what the one before it found. We started by
+asking which part of a sentence's representation we should actually be
+comparing. The answer to that made us suspicious that the task might be
+easier than it looks, so we asked how much of it you can solve by just
+counting shared words. That answer was uncomfortable enough that we needed to
+check whether the model knows anything at all beyond word counting. It knows a
+little, but fine-tuning barely adds to it, which raised the question of
+whether fine-tuning is really "learning" or just a mathematical adjustment we
+could get for free. It is not free. So finally we went and looked directly at
+what fine-tuning changes, and that last answer turned out to explain why the
+first two questions came out the way they did. Read it in order and it should
+feel like one investigation.
+
+### 2.4.1) Which part of the sentence should we compare?
+
+BERT gives us one vector per word, but cosine similarity needs a single vector
+per sentence. Turning many vectors into one is called **pooling**, and there is
+more than one sensible way to do it. You can take the special `[CLS]` token's
+vector and ignore the rest. You can average all the word vectors together. You
+can average only the real words and skip the special markers. You can take the
+largest value in each position across all words. The baseline used the first
+option without testing the others.
+
+`pooling_geometry_analysis.py` tests all of them. It sweeps all 12 BERT layers,
+four pooling strategies, and two variants (plain cosine, and cosine after
+subtracting an average vector estimated on training data only), for five model
+conditions we track throughout this section.
+
+Averaging beats `[CLS]` at every single layer for the pretrained model and for
+`tunedC`, and at all but one layer for the other two trained checkpoints. For
+the models that matter, it is not close. At layer 12 on pretrained BERT,
+`[CLS]` reaches Spearman 0.217 against gold, while averaging the real words
+reaches 0.503.
+
+The reason becomes obvious if you stop looking at correlations and look at the
+raw cosine values. On pretrained BERT at layer 12, `[CLS]`-to-`[CLS]` cosine
+across the whole dev set has mean 0.890 with a standard deviation of only
+0.074. Nearly every sentence looks similar to nearly every other sentence, no
+matter what they say. The untrained network is more extreme still: mean 0.984,
+standard deviation 0.008, meaning cosine barely moves at all. When all your
+values are crammed into a narrow band, small real differences get lost.
+Averaging over many varied word vectors spreads things out. One heavily shared
+special token cannot.
+
+![Pooling strategy by layer for tunedC](analysis/2_Semantic_Textual_Similarity/plots/pooling_geometry_tunedC_heatmap.png)
+
+*Each cell is the Spearman correlation with human scores. The top row is
+`[CLS]`, the two middle rows are the two averaging strategies, the bottom row
+is max. Look at the top row against the rows below it: `[CLS]` is the darkest
+band in the picture at essentially every layer, and the gap is widest exactly
+at layers 11 and 12, which is where a model reads out its final answer. The
+right panel is the same thing after mean-centering, which lifts `[CLS]`
+noticeably but never enough to catch the averaging rows.*
+
+Mean-centering, subtracting one global average vector estimated on training
+sentences before taking cosine, helps in most cells but not all. At the exact
+spot the final model reads from, Pearson goes from 0.7356 to 0.7391. Checking
+all 48 layer-by-pooling cells for `tunedC`, centering makes Pearson *worse* in
+9 of them. We flag this because `apply_centering.py`'s own docstring claims
+centering helped in every cell it measured, which was true against an earlier
+checkpoint and is not true against this one.
+
+So the readout choice is worth roughly 0.29 Spearman at layer 12, larger than
+most of the differences we chased later. That raised an uncomfortable question.
+If something as mechanical as *which vectors you average* moves the score this
+much, how much of any readout's apparent success is real understanding, and
+how much is it picking up on something much simpler?
+
+### 2.4.2) How much of this task is just counting shared words?
+
+The cheapest version of that worry is this: maybe similar sentences just share
+more words, and any method that notices shared words looks smart. Before
+trusting a 110-million-parameter model, we should know what a method with no
+parameters at all can do.
+
+`lexical_baseline_check.py` measures exactly that. It takes the two sentences,
+throws away grammar, word order, and meaning entirely, and computes what
+fraction of their words are shared (**Jaccard overlap**, the size of the
+overlap divided by the size of the union). No BERT involved. We compute three
+versions, differing in what gets stripped first.
+
+| Overlap variant | Pearson | Spearman |
+|---|---:|---:|
+| Plain whitespace tokens | 0.555 | 0.552 |
+| Punctuation stripped | 0.576 | 0.576 |
+| **Punctuation and stopwords stripped (content words)** | **0.662** | **0.670** |
+
+Counting shared content words, with no model and no training, gets Spearman
+0.670. That is the number we use as the **lexical floor** for the rest of this
+section. Any BERT readout that does not clear it is doing nothing a word
+counter could not do for free.
+
+The floor is high enough to be genuinely awkward. We checked every layer of
+every checkpoint under the `[CLS]` readout, trained and untrained, and `[CLS]`
+never clears 0.670 anywhere. Not once, in 120 measured cells. The best it
+manages is 0.625, on `tunedC` at layer 12 after mean-centering. A hand-written
+bag-of-words statistic beats every single layer of the baseline's readout, even
+after ten epochs of fine-tuning.
+
+![Layer-wise CLS performance across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/layer_analysis_comparison.png)
+
+*Spearman against gold, using `[CLS]` cosine, layer by layer. The flat blue
+line near 0.43 is a completely untrained network, included as a floor. Notice
+that every trained model dips in the middle layers and only climbs back at
+layers 11 and 12, and that even the highest point on the chart, around 0.60,
+sits below the 0.670 that counting shared words achieves.*
+
+Averaging does eventually clear the floor. `tunedC` at layer 12 with averaging
+reaches Spearman 0.723. But that reframes the entire section: the improvement
+we are proudest of is measured against a bar that a word counter already
+passes, and the baseline never passed it at all.
+
+Which leaves the question we actually care about. Given that word overlap
+explains this much of the benchmark, does the model know anything *beyond* word
+overlap? And how would we tell?
+
+### 2.4.3) Does the model know anything beyond word overlap?
+
+Two problems make that question harder than it sounds.
+
+The first is that the usual way to ask it, training a small classifier (a
+**probe**) on top of frozen BERT vectors to see what information they contain,
+can fool you. A probe with enough parameters can partly fit noise. If a probe
+succeeds, that might mean the representation carries real information, or it
+might just mean the probe was powerful enough to manufacture the answer. So we
+include a **`random_init`** condition, a BERT with completely random weights
+that has never been pretrained or fine-tuned. Whatever a probe extracts from
+random weights is capacity the probe brought with it, not signal the model
+carries. That sets a floor everything else gets compared against.
+
+The second problem is the one from 2.4.2. A probe that scores well might just
+be rediscovering word overlap. So we subtract word overlap out first. We fit a
+word-overlap model on the training data, use it to predict the gold scores,
+and subtract those predictions from gold. What is left over is the part of the
+human judgment that word counting cannot explain. Then we train the probe to
+predict *that* leftover instead of the raw score. This is **residualization**,
+and `residualized_probe_analysis.py` does it for every layer, pooling, and
+checkpoint.
+
+One honest caveat that we state plainly because it changes how the numbers
+should be read: this is an **upper bound** on non-lexical signal, not a
+measurement of it. The overlap model we subtract is a single weak feature, so
+any lexical pattern it fails to catch survives into the leftover and gets
+counted as "non-lexical" when it is not. The real non-lexical signal is
+somewhere below these numbers.
+
+At layer 12, averaging over content words:
+
+| Condition | Residual probe Spearman | What it represents |
+|---|---:|---|
+| `random_init` | 0.200 | probe capacity, no real signal |
+| `pretrained` | 0.361 | what BERT's pretraining bought |
+| `part1` | 0.364 | baseline after STS-B fine-tuning |
+| `meanpool` | 0.305 | unregularized mean-pooling run |
+| `tunedC` | 0.384 | best single-stage model |
+
+Read the gaps rather than the values. Going from random weights to pretrained
+BERT is +0.161. Going from pretrained BERT to six epochs of STS-B fine-tuning
+is +0.023. Pretraining accounts for about 87% of everything above the floor.
+Fine-tuning, the part we spent all our compute on, accounts for the rest.
+
+Then we checked whether that +0.023 is real at all. `residual_bootstrap.py`
+resamples the dev set 10,000 times, recomputing every condition on the same
+resampled examples each time so the comparison stays paired, and reports a 95%
+confidence interval on each difference. An interval that contains zero means we
+cannot distinguish the difference from noise.
+
+| Contrast | Difference | 95% CI | Verdict |
+|---|---:|---|---|
+| `tunedC` − `pretrained` | +0.023 | [−0.022, +0.068] | not distinguishable |
+| `part1` − `pretrained` | +0.003 | [−0.035, +0.040] | not distinguishable |
+| `meanpool` − `pretrained` | −0.056 | [−0.099, −0.013] | **real** (a decrease) |
+| `random_init` − `pretrained` | −0.161 | [−0.216, −0.108] | **real** |
+
+The two intervals that exclude zero are pretraining doing something, and the
+unregularized `meanpool` run getting measurably *worse* than the pretrained
+model it started from. Fine-tuning's contribution does not clear zero. We are
+not allowed to say "fine-tuning adds a small amount of extra understanding."
+The honest sentence is "at this sample size, we cannot detect that fine-tuning
+adds any."
+
+![Residual probe across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/residual_probe_comparison_mean_no_special.png)
+
+*Non-lexical signal by layer for all five conditions. The bottom line is the
+untrained floor and sits far below everything else, which is pretraining
+showing up clearly. But the other four lines sit almost on top of each other
+at nearly every layer. That bunching is the finding: fine-tuning does not
+separate itself from the pretrained model it started from.*
+
+![Paired bootstrap confidence intervals](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci.png)
+
+*Left panel is the residual probe, right panel is how strongly each model's
+cosine tracks word overlap. In the left panel the error bars for pretrained,
+part1 and tunedC overlap heavily. In the right panel the pretrained point sits
+clearly below all three fine-tuned points with visible daylight between them.
+Same models, same dev set, same bootstrap. One effect is there and one is not.*
+
+That asymmetry is what drove the next two experiments. If fine-tuning is not
+adding new understanding, but it clearly improves the score by a lot, from
+0.464 to 0.736, then something else is going on. The cheapest explanation
+would be that fine-tuning is not really learning anything, just correcting the
+geometry of a representation that already had the answer in it. If that were
+true, we should be able to get the same gain without training at all.
+
+### 2.4.4) Could a simple mathematical fix have replaced training?
+
+Here is the narrow, fair version of that test. Take the pretrained model,
+frozen, and never train it. Fit one matrix `W` that gets applied to each
+sentence vector on its way out, then compute plain `cos(Wu, Wv)`, the exact
+same functional form the real model uses. If a single linear adjustment on
+frozen features can reach fine-tuned performance, then fine-tuning was never
+doing anything a cheap post-processing step could not.
+
+`linear_alignment_probe.py` runs this. We start `W` at the identity matrix, the
+"change nothing" setting, so the fit can never do worse than plain cosine on
+the data used to pick it, and we track whether `W` ever moves away from that
+starting point.
+
+| Checkpoint | Plain cosine | After fitting `W` | Score on the data `W` was fit on |
+|---|---:|---:|---:|
+| `random_init` | 0.430 | 0.430 (`W` never moved) | 0.464 |
+| `pretrained` | 0.484 | 0.484 (`W` never moved) | 0.529 |
+| `part1` | 0.600 | 0.488 | 0.945 |
+| `meanpool` | 0.668 | 0.647 | 0.946 |
+| `tunedC` | 0.720 | 0.669 | 0.968 |
+
+The answer is no, twice over.
+
+On the pretrained model, `W` never moved at all. Given 300 epochs at a
+generous learning rate, the optimizer could not find any linear adjustment
+that beat doing nothing, and aligned cosine stays at 0.484, nowhere near
+`tunedC`'s 0.720. Whatever fine-tuning does is not a linear transformation of
+the frozen pretrained features.
+
+On the already fine-tuned models, `W` does move, and it moves in the wrong
+direction. Every fine-tuned checkpoint scores *worse* after fitting `W` than
+before. The last column shows why: `tunedC` scores 0.968 on the data the matrix
+was fit on and 0.669 on held-out data. A 768-by-768 matrix has 590,000
+parameters and it was fit on about 5,150 pairs, so it memorized that particular
+split instead of learning anything general.
+
+So fine-tuning is not a readout problem, and it is not a geometry problem that
+post-processing can solve. It is changing something inside the network. The
+only thing left to do was look at what.
+
+### 2.4.5) So what does fine-tuning actually change?
+
+We already have the tool for this from 2.4.2. Instead of asking how well each
+layer's cosine tracks the *human scores*, ask how well it tracks *word
+overlap*. Do that layer by layer, and compare the pretrained model against the
+fine-tuned ones.
+
+Pretrained BERT sheds word overlap as you go up. Its correlation with
+content-word overlap falls steadily from 0.798 at layer 1 to 0.650 at layer
+12. That is the textbook picture of a network getting more abstract with
+depth, and it is exactly what you would hope for.
+
+Fine-tuning on STS-B reverses that, in the upper half of the network, in every
+fine-tuned checkpoint we have.
+
+| Layer | `pretrained` | `part1` | `meanpool` | `tunedC` |
+|---:|---:|---:|---:|---:|
+| 1 | 0.798 | 0.799 | 0.799 | 0.798 |
+| 4 | 0.711 | 0.725 | 0.723 | 0.713 |
+| 8 | 0.680 | 0.742 | 0.755 | 0.734 |
+| 10 | 0.659 | 0.734 | 0.732 | 0.738 |
+| 11 | 0.653 | 0.724 | 0.727 | 0.724 |
+| 12 | 0.650 | 0.713 | 0.713 | 0.705 |
+
+Read down the layer column first. The pretrained model drops from 0.798 to
+0.650, a steady move away from surface word matching. Now read across rows 8
+through 12. The three fine-tuned models sit 0.06 to 0.08 *above* pretrained in
+exactly those layers, and they agree with each other closely despite differing
+in pooling strategy, epoch count, and regularization. Three independently
+trained models pushing the same layers back toward word matching is a property
+of what the STS-B objective rewards, not an accident of one hyperparameter
+choice.
+
+Unlike the residual probe gap in 2.4.3, this one is statistically solid. The
+same paired bootstrap gives `tunedC` minus `pretrained` as +0.055 with a 95%
+interval of [+0.026, +0.085], `part1` at +0.063 [+0.038, +0.088], and
+`meanpool` at +0.063 [+0.034, +0.092]. None of those come near zero.
+
+![Fine-tuning re-lexicalizes the upper layers](analysis/2_Semantic_Textual_Similarity/plots/relexicalization.png)
+
+*Two panels, same models, same pooling. On the left, how strongly each layer's
+cosine tracks word overlap. The dashed blue pretrained line slopes downward
+from layer 4 onward while all three fine-tuned lines stay flat and high, and
+the gap between them opens up steadily from layer 8 to layer 12. The grey line
+at the bottom is an untrained network, showing that about 0.60 of the overlap
+correlation is free and structural, so the real range in play is only 0.60 to
+0.80 and the gap that opens is a large fraction of it. On the right, the
+non-lexical signal from 2.4.3, where the same four lines stay tangled together
+at every layer. Fine-tuning moves the left panel and leaves the right panel
+alone.*
+
+This closes the loop on the two earlier findings.
+
+It explains **2.4.2**, why the word-overlap floor was so hard to beat. The
+benchmark rewards word overlap, and fine-tuning obliges by leaning further
+into it. The floor is high because the task is largely a word-overlap task,
+and our training procedure makes the model more of a word-overlap detector,
+not less.
+
+It also explains **2.4.1**, why the readout choice mattered so much. If the
+useful signal in the upper layers is largely lexical, spread across all the
+word vectors, then a pooling strategy that reads all of them will find it and
+one that reads a single summary token will not. `[CLS]` was not merely a
+suboptimal choice. It was structurally the wrong place to look for the kind of
+information these layers actually carry.
+
+### 2.4.6) Final single-stage model
+
+Before landing on a final configuration we found and fixed a real bug in the
+regularization.
+
+`--hidden_dropout_prob` was only reaching a dropout layer we had added on top
+of BERT for the classifier heads. It never reached BERT's own internal
+transformer blocks, which read their dropout rate from the pretrained config
+and quietly default to 0.1 no matter what the command line says. For STS this
+was worse than it sounds, because `predict_similarity` goes straight from
+pooling to cosine with no dropout layer anywhere in between. The model was
+training essentially unregularized regardless of what we passed. We added a
+separate `--bert_dropout` argument that gets passed into
+`BertModel.from_pretrained` so it actually takes effect.
+
+That mattered because the unregularized mean-pooling run overfit badly. It
+peaked at dev Pearson 0.681 on epoch 2 and fell to 0.540 by epoch 10, while its
+training correlation climbed to 0.943. With dropout reaching the encoder, plus
+weight decay (which the earlier run also silently lacked, making AdamW behave
+as plain Adam) and early stopping, we swept three configurations.
+
+| Config | `bert_dropout` | `weight_decay` | frozen layers | Dev Pearson | Dev Spearman |
+|---|---:|---:|---:|---:|---:|
+| `part1` (baseline, `pooler_output`) | none | none | 0 | 0.4636 | not recorded |
+| `meanpool` (unregularized) | none | none | 0 | 0.681 | not recorded |
+| `tunedA` | 0.15 | 0.01 | 0 | 0.6956 | 0.6876 |
+| `tunedB` | 0.10 | 0.01 | 6 | 0.6722 | 0.6634 |
+| **`tunedC`** | **0.20** | **0.05** | **3** | **0.7356** | **0.7201** |
+
+`tunedB` freezes half the network and lands below `tunedA`, which freezes
+nothing, so freezing aggressively costs more than it saves. `tunedC` uses
+stronger dropout, stronger weight decay, and a light three-layer freeze chosen
+directly from 2.4.5's finding that the bottom layers barely move under STS
+fine-tuning anyway. That combination wins.
+
+`tunedC` at Spearman 0.7201 is the first configuration in this project to
+clear the word-overlap floor of 0.670 by a real margin. Neither the baseline
+nor the unregularized run managed it. Post-hoc mean-centering adds a further
+0.0035 Pearson on top, to 0.7391.
+
+**How much of that is the configuration and how much is luck?** We retrained
+`tunedC` under two more seeds, changing nothing else, and scored all three with
+`compare_seeds.py`.
+
+| Seed | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| 11711 (the number quoted above) | 0.7356 | 0.7201 |
+| 2026 | 0.7339 | 0.7217 |
+| 42 | 0.7121 | 0.7014 |
+| **mean** | **0.7272** | **0.7144** |
+| spread (max − min) | 0.0235 | 0.0203 |
+
+This is worth being blunt about. The 0.7356 we have been quoting is the best of
+three seeds, and the honest average for this configuration is 0.7272. The
+spread across seeds, 0.024 Pearson, is wider than several of the differences
+this section has been treating as findings. It does not threaten the big ones:
+the gap from the baseline's 0.4636, or from `tunedA`'s 0.6956, is far outside
+seed noise. It does mean that the ordering of `tunedA` against `tunedB`, which
+differ by 0.023, is inside it and should not be read as settled.
+
+Section 2.4.7 has the same table for the two-stage model, and the comparison
+between them turns out to be more interesting than either number alone.
+
+**Does more probe signal make a better model?** 2.4.5 found that layer 11
+carries more non-lexical signal than layer 12 (Spearman 0.405 against 0.384 for
+`tunedC`), which raises an obvious question: if layer 11 is the better
+representation, should the model read its answer from there instead? We trained
+that version, `--readout_layer 11`, same config and same seed as `tunedC`.
+
+| Readout | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| Layer 12 (`tunedC`) | 0.7356 | 0.7201 |
+| Layer 11 (`tunedC_L11`) | 0.7104 | 0.6966 |
+
+The answer is no. Reading from layer 11 costs 0.025 Pearson at a matched seed,
+which is twice the seed-to-seed spread, so it is probably a real regression
+rather than noise, though with one seed each we would not push that further.
+The useful lesson is that a probe measuring what a frozen representation
+*contains* does not predict what a trained readout can *use*. Layer 12 gets
+directly optimized by the loss; layer 11 only gets shaped indirectly, and the
+extra signal a probe finds there is apparently not in a form the cosine readout
+can exploit.
+
+### 2.4.7) Two-stage training: NLI pretraining
+
+Everything above says the same thing from different angles: 5,719 STS-B pairs
+is not much to learn semantics from, and the model responds by leaning on word
+overlap instead. The obvious response is to give it more data. Not more STS
+data, which does not exist, but data for a related task where knowing what
+sentences mean actually helps.
+
+**Natural language inference** is that task. Given two sentences, decide
+whether the first implies the second, contradicts it, or neither. Deciding
+that requires actually reading both sentences, and word overlap will not carry
+you: "a man is playing guitar" and "a man is not playing guitar" share almost
+every word and are direct contradictions. We combined SNLI and MultiNLI into
+942,069 training pairs, about 165 times the size of STS-B.
+
+`nli_pretrain.py` trains a **bi-encoder** on this, meaning each sentence is
+encoded separately, exactly as the STS model does it, rather than being joined
+into one sequence. A joined model would score higher on the inference task
+itself but would produce no reusable sentence vector, and the sentence vector
+is the entire point. One epoch reached 79.31% accuracy on held-out inference
+data. Then we discarded the inference classifier and kept only the encoder, and
+fine-tuned it on STS-B.
+
+The first attempt reused `tunedC`'s recipe unchanged, and it lost.
+
+| Run | Starting point | Recipe | Dev Pearson | Dev Spearman |
+|---|---|---|---:|---:|
+| `tunedC` | plain BERT | lr 1e-5, 6 epochs, freeze 3 | 0.7356 | 0.7201 |
+| `fromNLI-tunedC` | NLI encoder | same as `tunedC` | 0.7144 | 0.7198 |
+
+Starting from a better encoder made the result worse, which was worth
+understanding rather than abandoning. `tunedC`'s recipe was tuned for a
+starting point that had never been trained on a sentence-level task, and three
+of its choices actively work against a warm start. Freezing the bottom three
+layers was justified in 2.4.6 by those layers barely moving under STS
+fine-tuning *from plain BERT*, which is not true of an encoder that already
+moved once. A learning rate of 1e-5 across 6 epochs is a large step budget
+applied to weights we wanted to preserve. And the very first optimizer step
+lands at full learning rate on a representation trained for a different
+objective.
+
+So we changed four things at once: dropped the freezing, halved the learning
+rate to 5e-6, cut to 4 epochs with tighter early stopping (matching the 2 to 4
+epochs Reimers and Gurevych use for the STS regression stage), and added 100
+steps of **warmup**, meaning the learning rate ramps up from zero over roughly
+the first half epoch instead of starting at full size. Warmup required a small
+addition to `multitask_classifier.py`, a `--warmup_steps` flag that defaults to
+0 so every earlier run is unaffected.
+
+| Run | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| `tunedC` (best single-stage, mean-centered) | 0.7391 | 0.7238 |
+| `fromNLI-tunedC` (NLI + unchanged recipe) | 0.7144 | 0.7198 |
+| **`fromNLI-unfrozen-warmup`** | **0.7432** | **0.7457** |
+
+This is our best model. It beats `tunedC` by 0.004 Pearson and by 0.022
+Spearman, and Spearman is the metric we said in 2.1 we care about more. Worth
+noting: mean-centering, which helped every single-stage model, *hurts* this one
+by 0.009 Pearson, so the pipeline correctly keeps the uncentered predictions.
+An encoder trained on a million sentence pairs apparently does not have the
+same geometric distortion that centering was correcting for.
+
+We repeated the run under two more seeds. It also peaked at epoch 1 and
+early-stopped at epoch 3, which says the model is essentially finished after a
+single pass over the 5,719 STS-B pairs. That is consistent with the rest of
+this section: the NLI encoder arrives already most of the way there, and STS-B
+fine-tuning is a short correction rather than the place the learning happens.
+
+| Seed | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| 11711 | 0.7432 | 0.7457 |
+| 2026 | 0.7436 | 0.7460 |
+| 42 | 0.7388 | 0.7411 |
+| **mean** | **0.7419** | **0.7443** |
+| spread (max − min) | 0.0048 | 0.0049 |
+
+Put that beside the same table for `tunedC` in 2.4.6 and a second finding
+falls out, one we were not looking for. The two-stage model does not only score
+higher, it is **about five times more stable across seeds**: a standard
+deviation of 0.0027 against `tunedC`'s 0.0131, and a spread of 0.005 against
+0.024. Starting from an encoder that already knows something about sentence
+meaning makes the outcome much less dependent on which random draw you got.
+
+It also changes the size of the improvement. Comparing best seeds flatters
+`tunedC`, whose 0.7356 was its luckiest of three. Comparing means, which is the
+fairer test, the gap widens:
+
+| | `tunedC` | `fromNLI` | Gap |
+|---|---:|---:|---:|
+| Mean dev Pearson over 3 seeds | 0.7272 | 0.7419 | +0.0147 |
+| Mean dev Spearman over 3 seeds | 0.7144 | 0.7443 | **+0.0299** |
+
+**And this is the run where the probe finally moves.** Everything in 2.4.3
+said fine-tuning from plain BERT adds no detectable non-lexical signal. We put
+the two-stage model through the identical residual probe and the identical
+paired bootstrap, this time with `tunedC` as the baseline instead of
+`pretrained`.
+
+| Measurement at layer 12 | `tunedC` | `fromNLI` | Difference | 95% CI | Verdict |
+|---|---:|---:|---:|---|---|
+| Non-lexical signal (residual probe) | 0.384 | **0.463** | +0.078 | [+0.038, +0.119] | **real** |
+| Reliance on word overlap | 0.705 | 0.687 | −0.018 | [−0.044, +0.010] | not distinguishable |
+
+This is the first intervention in the whole project that adds non-lexical
+signal we can actually detect. For scale, six epochs of STS-B fine-tuning on
+plain BERT bought +0.023 and could not clear zero. NLI pretraining buys +0.078
+over that same fine-tuned model, more than three times as much, with an
+interval nowhere near zero. It does this without pushing the model further
+toward word matching, and the second row drifts slightly in the good direction
+rather than the bad one, though not by enough to claim.
+
+The gap holds across the upper half of the network rather than appearing only
+at the readout layer. At layers 10, 11 and 12 the residual probe reads 0.433,
+0.466 and 0.463 for `fromNLI` against 0.395, 0.405 and 0.384 for `tunedC`.
+
+![Paired bootstrap, two-stage model against tunedC](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png)
+
+*Left panel is non-lexical signal, right panel is reliance on word overlap,
+both at layer 12 with 10,000 paired resamples. On the left the two error bars
+barely overlap and `fromNLI` sits clearly above, which is the whole finding.
+On the right they overlap almost completely, meaning the extra signal did not
+come at the cost of leaning harder on shared words.*
+
+So the answer to the question 2.4.3 raised, whether anything can add real
+understanding rather than just re-weighting word overlap, is yes, and the thing
+that does it is more data from a task where word overlap does not work.
+
+**The control run.** Four things changed at once between `tunedC` and the
+two-stage model: the starting checkpoint, the freezing, the learning rate, and
+the warmup. So the obvious objection is that the gentler recipe did the work
+and the NLI data was incidental. We tested that directly by running the new
+recipe with the NLI checkpoint taken away and nothing else altered, no
+`--init_from_checkpoint`, starting from vanilla BERT.
+
+| Run | Starting point | Recipe | Dev Pearson | Dev Spearman |
+|---|---|---|---:|---:|
+| `tunedC` (mean-centered) | plain BERT | old, lr 1e-5, 6 epochs, freeze 3 | 0.7391 | 0.7238 |
+| **`control-newrecipe`** (mean-centered) | **plain BERT** | **new, lr 5e-6, 4 epochs, warmup** | **0.7070** | **0.6861** |
+| `fromNLI-unfrozen-warmup` | NLI encoder | new | **0.7432** | **0.7457** |
+
+The objection does not survive. The new recipe applied to plain BERT scores
+0.7070, which is not only far below the two-stage model's 0.7432 but 0.032
+*below* `tunedC`, the model it was meant to improve on. The gentler recipe on
+its own makes things worse, which makes sense: fewer epochs at half the
+learning rate undertrains a network that has never seen a sentence-level task,
+whereas the same restraint is exactly right for one that has. The recipe and
+the checkpoint are not two independent contributions, they only work together.
+
+So the improvement in this section is attributable to the NLI pretraining, and
+the caveat this subsection used to carry is resolved. What remains is narrower:
+we did not sweep the recipe for either starting point, so neither the old nor
+the new recipe is necessarily the best available for its own checkpoint.
+
+## 2.5) Results
+
+| **Semantic Textual Similarity (STS-B)** | **Dev Pearson** | **Dev Spearman** |
+|---|---:|---:|
+| Counting shared content words (no model) | 0.662 | 0.670 |
+| Baseline Part 01 (`pooler_output`) | 0.4636 | not recorded |
+| Improvement 1 — mean pooling, unregularized | 0.681 | not recorded |
+| Improvement 2 — `tunedA`, dropout reaching the encoder | 0.6956 | 0.6876 |
+| Improvement 3 — `tunedB`, heavier freezing | 0.6722 | 0.6634 |
+| Improvement 4 — `tunedC`, tuned regularization | 0.7356 | 0.7201 |
+| Improvement 5 — `tunedC` + mean-centering | 0.7391 | 0.7238 |
+| Improvement 6 — NLI pretraining, `tunedC` recipe | 0.7144 | 0.7198 |
+| Control — new recipe, no NLI pretraining | 0.7070 | 0.6861 |
+| **Improvement 7 — NLI pretraining + adjusted recipe** | **0.7432** | **0.7457** |
+
+The word-counting row is at the top on purpose. It is not a model, it is the
+bar, and the first four rows do not clear it. The control row is the second one
+to read carefully: it is the new recipe without the NLI encoder, and it is
+worse than what it was meant to improve on, which is what rules out the recipe
+as the source of the gain.
+
+Single-seed numbers overstate precision, so the two configurations we replicated
+are better compared as means over three seeds:
+
+| Configuration | Mean Pearson | Mean Spearman | Seed spread (Pearson) |
+|---|---:|---:|---:|
+| `tunedC` | 0.7272 | 0.7144 | 0.0235 |
+| **`fromNLI-unfrozen-warmup`** | **0.7419** | **0.7443** | **0.0048** |
+
+And dev score is not the only axis. Measured by how much non-lexical signal the
+representation carries, `tunedC` is not distinguishable from plain pretrained
+BERT, while the two-stage model is clearly above both:
+
+| | Non-lexical signal (layer 12) | Distinguishable from its own starting point? |
+|---|---:|---|
+| `pretrained` | 0.361 | n/a |
+| `tunedC` | 0.384 | no, CI [−0.022, +0.068] |
+| **`fromNLI`** | **0.463** | yes, CI [+0.038, +0.119] |
+
+## 2.6) Analysis
+
+**The central finding, stated plainly: most of what looks like understanding
+on this benchmark is detecting shared words, and fine-tuning on STS-B alone
+improves the score mostly by making the model rely on shared words more, not
+by teaching it something new about meaning. Fixing that took more data from a
+different task, and when we did that, the model's understanding measurably
+improved for the first time.**
+
+The first half of that is what the middle of this section establishes. A word
+counter with no parameters reaches Spearman 0.670, which beats every layer of
+the baseline's readout we ever measured, trained or not. The extra non-lexical
+signal STS-B fine-tuning adds is +0.023, and a bootstrap over 10,000 resamples
+cannot distinguish it from zero. The amount that same fine-tuning increases the
+model's reliance on word overlap is +0.055, and that one clears zero
+comfortably. Of those two effects, only the unflattering one had statistical
+support.
+
+The second half is 2.4.7. Pretraining on 942,069 inference pairs, a task where
+word overlap actively misleads, raises the non-lexical signal by +0.078 over
+`tunedC` with a confidence interval of [+0.038, +0.119], while leaving reliance
+on word overlap statistically unchanged. That is more than three times the
+effect STS-B fine-tuning failed to produce, and it is the one intervention in
+this project that moved the measurement we actually care about. The diagnosis
+and the fix line up: if the model leans on word matching because 5,719 pairs is
+too little to learn meaning from, then supplying a task where word matching
+does not work is the intervention that addresses the cause.
+
+The control run is what lets us say "NLI pretraining did this" rather than
+"something in that run did this." The same recipe without the NLI encoder
+reaches 0.7070, worse than the `tunedC` it was meant to improve on, so the
+recipe change cannot be the explanation. And the seed replicates add a
+consequence we did not anticipate: the two-stage model's seed spread is 0.005
+Pearson against `tunedC`'s 0.024. More pretraining data did not only raise the
+average, it made the result roughly five times less dependent on the random
+draw, which for a 5,719-pair training set is arguably the more practical
+benefit of the two.
+
+**What is solid.** The pooling result is not close and does not need
+statistics. The re-lexicalization pattern shows up in three independently
+trained checkpoints that differ in pooling, epochs, and regularization, and
+every one of its bootstrap intervals excludes zero. The linear alignment
+result is clean in both directions: a linear map cannot lift frozen pretrained
+features to fine-tuned performance, and adding one on top of fine-tuned
+features makes things worse. The two-stage probe gain is the best-supported
+positive result here, holding across layers 10 to 12 rather than at a single
+readout point, and its dev score replicates across two seeds to within 0.0004.
+
+**What is not settled.** The residualization is an upper bound rather than a
+measurement, so "no detectable extra signal" means "not more than a small
+amount, and we could not confirm even that much at this sample size," not
+"provably zero." That cuts both ways: it also means the +0.078 gain is an upper
+bound on what NLI pretraining added, not an exact figure. We never swept the
+recipe for either starting point, so neither is necessarily optimal for its own
+checkpoint, and the control only rules the recipe out as the *source* of the
+gain rather than establishing that our recipe was the right one.
+
+The seed work resolved one worry and created another. `tunedC` and the
+two-stage model are now three-seed results, but every other row in 2.4.6 is
+still a single seed, and `tunedC`'s own spread of 0.024 Pearson is wider than
+the 0.023 separating `tunedA` from `tunedB`. That ordering should be read as
+unresolved rather than as a finding. The probe and bootstrap analyses in 2.4.3
+through 2.4.5 all ran against the seed-11711 checkpoints only, and since that
+seed turned out to be `tunedC`'s luckiest of three, those numbers describe a
+slightly better-than-average model than the configuration typically produces.
+Finally, every bootstrap here resamples dev examples with the probes held
+fixed, so none of them capture variance from refitting a probe or retraining a
+model. The seed tables are the closest we get to that second kind of variance,
+and they cover two configurations out of seven.
+
+**Where this sits in the literature.** WhiteningBERT (Huang et al., 2021)
+found the same thing we found in 2.4.1, that cheap post-processing on frozen
+embeddings recovers much of what supervised fine-tuning is normally used for.
+The difference is that they never trained on labeled data and we did, so our
+2.4.4 result adds something to theirs: we can say that the post-processing
+route and the fine-tuning route are not interchangeable, because a linear map
+on frozen features provably fails to reach where fine-tuning gets. Mosbach et
+al. (2020) probed several models before and after fine-tuning on a different
+set of tasks and report that fine-tuning improves probing accuracy beyond what
+a good pooling choice already gives in only a small minority of cases. Our
+result has the same shape, with word overlap explicitly controlled for, which
+their setup did not do. Ethayarajh (2019) documented the anisotropy we ran into
+directly in 2.4.1, the finding that contextual embeddings occupy a narrow cone
+so almost everything looks similar to everything else, which is why `[CLS]`
+cosine has a standard deviation of 0.074 in our measurements. Hewitt and Liang
+(2019) are the reason `random_init` is in every table here rather than being
+assumed away.
+
+There is one place our result goes beyond both of those papers. Mosbach et al.
+and WhiteningBERT both examine what fine-tuning fails to add. We measured the
+same failure, then found a training change that fixes it and confirmed the fix
+with the same instrument that detected the problem. The residual probe reports
+no detectable gain for STS-B fine-tuning and a clearly detectable one for NLI
+pretraining, which is a useful property for a diagnostic: it is not simply
+insensitive, it distinguishes between two interventions that look similar from
+the outside and differ underneath.
+
+## 2.7) Future Work
+
+These are things we identified and did not finish, in rough order of how much
+we want them.
+
+- **Seed-replicate the rest of the ablation.** `tunedC` and the two-stage model
+  now have three seeds each, but `tunedA`, `tunedB`, `meanpool` and the control
+  are still single runs. Since `tunedC`'s spread turned out to be 0.024
+  Pearson, wider than the 0.023 between `tunedA` and `tunedB`, that comparison
+  cannot be called either way until those have replicates too.
+- **Redo the probe analyses on more than one seed.** Everything in 2.4.3
+  through 2.4.5 ran against seed-11711 checkpoints, and seed 11711 was
+  `tunedC`'s best of three. The conclusions are unlikely to flip, since the
+  effects there are much larger than the seed spread, but they currently
+  describe one draw rather than the configuration.
+- **Extend the bootstrap to every reported number**, not just the residual
+  probe and the overlap correlation. The ablation table in 2.4.6 has no
+  confidence intervals at all.
+- **Whitening instead of mean-centering.** Mean-centering fixes the average of
+  the embedding distribution but leaves its shape alone, and it stopped helping
+  entirely once we moved to the NLI-pretrained encoder. Whitening addresses the
+  shape too and is reported to be worth substantially more on STS benchmarks.
+  It needs no retraining, only an extension of `apply_centering.py`.
+- **A contrastive objective for the NLI stage.** We trained the NLI encoder as
+  a three-way classifier. The sentence-embedding literature has largely moved
+  to a contrastive objective for this exact stage, where entailment pairs are
+  pulled together and everything else in the batch is pushed apart, and reports
+  it produces meaningfully better sentence vectors than the classifier setup we
+  used.
+- **Test whether any of this is specific to BERT.** Running the same analysis
+  pipeline on a model pretrained differently, RoBERTa being the obvious choice,
+  would tell us whether re-lexicalization is a fact about fine-tuning on STS-B
+  or a fact about BERT.
+- **Look at attention directly.** We measured what changes in the output
+  representations. We never looked at whether fine-tuning changes which words
+  the model attends to, which would be a more direct account of the same
+  phenomenon.
+- **Build an adversarial evaluation set.** Everything here is measured on a
+  benchmark where word overlap gets you to 0.670. A test set built to defeat
+  word matching, high overlap with low similarity and the reverse, would show
+  whether our improvements survive when the shortcut is removed. The QQP
+  section of this project did exactly this with PAWS and found it changed the
+  picture completely, which is the strongest argument for doing it here.
+
+## 2.8) References
+
+- Reimers, N. and Gurevych, I. (2019). [Sentence-BERT: Sentence Embeddings
+  using Siamese BERT-Networks](https://aclanthology.org/D19-1410/). *EMNLP
+  2019*.
+- Huang, J., Tang, D., Zhong, W., Lu, S., Shou, L., Gong, M., Jiang, D., and
+  Duan, N. (2021). [WhiteningBERT: An Easy Unsupervised Sentence Embedding
+  Approach](https://aclanthology.org/2021.findings-emnlp.23/). *Findings of
+  EMNLP 2021*.
+- Mosbach, M., Khokhlova, A., Hedderich, M. A., and Klakow, D. (2020). [On the
+  Interplay Between Fine-tuning and Sentence-Level Probing for Linguistic
+  Knowledge in Pre-Trained Transformers](https://aclanthology.org/2020.blackboxnlp-1.7/).
+  *BlackboxNLP 2020*, pages 68-82.
+- Hewitt, J. and Liang, P. (2019). [Designing and Interpreting Probes with
+  Control Tasks](https://aclanthology.org/D19-1275/). *EMNLP 2019*.
+- Ethayarajh, K. (2019). [How Contextual are Contextualized Word
+  Representations? Comparing the Geometry of BERT, ELMo, and GPT-2
+  Embeddings](https://aclanthology.org/D19-1006/). *EMNLP 2019*.
+- He, R., Zha, S., and Wang, M. (2019). [Reducing BERT Pre-Training Time from 3
+  Days to 76 Minutes](https://arxiv.org/abs/1904.00962). (Warmup and large-batch
+  fine-tuning stability.)
+- Bowman, S. R., Angeli, G., Potts, C., and Manning, C. D. (2015). [A Large
+  Annotated Corpus for Learning Natural Language Inference](https://aclanthology.org/D15-1075/).
+  *EMNLP 2015*. (SNLI.)
+- Williams, A., Nangia, N., and Bowman, S. R. (2018). [A Broad-Coverage
+  Challenge Corpus for Sentence Understanding through
+  Inference](https://aclanthology.org/N18-1101/). *NAACL 2018*. (MultiNLI.)
+- Young, P., Lai, A., Hodosh, M., and Hockenmaier, J. (2014). [From Image
+  Descriptions to Visual Denotations: New Similarity Metrics for Semantic
+  Inference over Event Descriptions](https://aclanthology.org/Q14-1006/).
+  *Transactions of the Association for Computational Linguistics* 2: 67-78.
+  (Flickr30k, CC BY-SA -- source of SNLI's premise sentences, cited separately
+  per SNLI's own attribution requirement.)
+
+
 # 3) Quora Paraphrase Detection (QQP)
 
 ## 3.1) Task Description

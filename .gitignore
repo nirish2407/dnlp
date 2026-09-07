@@ -16,6 +16,14 @@ predictions/_experiments/
 !predictions/bert/multitask/
 !predictions/bert/multitask/*-output.csv
 
+# NLI data. Raw SNLI/MultiNLI is 1.7G and the preprocessed train csv is 123M,
+# both way over GitHub's 100M file limit, and we shouldn't be redistributing
+# these datasets anyway. Regenerate with:
+#   python analysis/2_Semantic_Textual_Similarity/preprocess_nli.py
+dataset_new/
+data/nli-train.csv
+data/nli-dev.csv
+
 # Hugging Face export staging: weights and cards are built outside the repo and
 # published from there, so nothing of that belongs in Git.
 hf_export/
@@ -26,7 +34,9 @@ data/external/
 SS26_dnlp_ProjectDescription*
 /.deep-research/
 
-# Python caches and environments
+.DS_Store
+
+# Byte-compiled / optimized / DLL files, Python caches and environments
 __pycache__/
 *.py[cod]
 *$py.class
@@ -59,3 +69,56 @@ Thumbs.db
 
 # Notebooks
 .ipynb_checkpoints/
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Spyder project settings
+.spyderproject
+.spyproject
+
+# Rope project settings
+.ropeproject
+
+# mkdocs documentation
+/site
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# pytype static type analyzer
+.pytype/
+
+# Cython debug symbols
+cython_debug/
+
+# analysis/2_Semantic_Textual_Similarity/ is deliberately NOT ignored. README
+# section 2 embeds six figures from its plots/ subfolder and cites numbers
+# from the JSON files in diag/, so a blanket ignore here would ship the
+# README with six broken images and no way for a reader to check a single
+# number.
+#
+# The per-example probe dumps ARE ignored: 7.6M of intermediate float arrays
+# that only residual_bootstrap.py consumes, and the summary JSON it produces
+# is committed anyway. Regenerate them with:
+#   python analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py \
+#       --checkpoints <tags> --use_gpu --dump_predictions
+analysis/2_Semantic_Textual_Similarity/diag/*.npz
+
+# PyCharm
+#  JetBrains specific template is maintained in a separate JetBrains.gitignore that can
+#  be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore
+#  and can be added to the global gitignore or merged into this file.  For a more nuclear
+#  option (not recommended) you can uncomment the following to ignore the entire idea folder.
+#.idea/
