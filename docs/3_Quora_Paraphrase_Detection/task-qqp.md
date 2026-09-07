@@ -223,7 +223,7 @@ validation accuracy. Official test labels are never read.
 | Part 1 | additive bi-encoder | 0.779 | 0.780 | 0.555 | 0.092 |
 | `e1a` | cross-encoder, Part 1 recipe | 0.889 | 0.850 | 0.485 | 0.055 |
 | `e1b` | cross-encoder, standard recipe | 0.890 | 0.842 | 0.472 | 0.046 |
-| `e2` | re-initialise top two layers | 0.884 | 0.834 | 0.485 | 0.047 |
+| `e2` | re-initialise top two layers | 0.884 | 0.834 | 0.485 | 0.046 |
 | `e3` | swap augmentation | 0.892 | 0.852 | 0.479 | 0.026 |
 | `e4` | full transitive closure | 0.891 | 0.861 | 0.464 | 0.047 |
 | `e5b` | 25% closure dose | 0.890 | 0.849 | 0.474 | 0.053 |
@@ -244,6 +244,14 @@ against which the improvements above must be read.
 | `e3` | 0.892 | 0.892 | 0.893 | **0.892 ± 0.001** |
 | `e4` | 0.891 | 0.889 | 0.888 | 0.889 ± 0.002 |
 | `e43` | 0.888 | 0.890 | 0.890 | 0.889 ± 0.001 |
+
+Each cell is the best-epoch development accuracy of that run. Only the seed
+11711 column has a tracked diagnostic report under
+`analysis/3_Quora_Paraphrase_Detection/diag/`; the seed 42 and 1234 runs exist
+as checkpoints and training logs, and were scored for the ensemble rather than
+diagnosed individually, so their values come from the training logs. They are
+quoted here only to establish the noise floor, and no claim in this report
+rests on them alone.
 
 The seed spread is roughly ±0.001–0.002, so the +0.003 R-Drop gain is at the
 edge of what a single seed can establish, and the +0.111 cross-encoder gain is

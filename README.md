@@ -1387,7 +1387,9 @@ sbatch scripts/7_Bonus_Multitask_Classification/run_final_inference.sh
 
 Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
 same number of optimizer updates for every sampling schedule so that the
-schedule and not the compute budget is what changes. 22 training runs in total.
+schedule and not the compute budget is what changes. Nine configurations are
+replicated across all three seeds and eight more are single-seed controls:
+**35 training runs** in total.
 
 The launcher passes `--engine v2`, the training engine this task needs. The
 default engine is the original loop shared with the SST, STS and ETPC tasks; it
@@ -1455,7 +1457,7 @@ settings were compared at a fixed update budget.
 | Schedule | `α` | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
 |---|---:|---:|---:|---:|---:|
 | Proportional | 1.0 | 0.7599 | 0.7616 | 0.7611 | 0.7609 ± 0.0009 |
-| **Square-root** | 0.5 | 0.7618 | 0.7619 | 0.7623 | **0.7620 ± 0.0002** |
+| **Square-root** | 0.5 | 0.7618 | 0.7619 | 0.7622 | **0.7620 ± 0.0002** |
 
 **Square-root sampling beat proportional sampling on every seed**, with
 non-overlapping distributions. This is the one intervention in the bonus task
@@ -1528,7 +1530,7 @@ differentiate.
 
 | Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
 |---|---:|---:|---:|---:|
-| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 |
+| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7578 | 0.7608 ± 0.0026 |
 | 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 |
 | 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 |
 
@@ -1619,7 +1621,7 @@ xychart-beta
     y-axis "Mean of SST, QQP, STS" 0.755 --> 0.767
     line "seed 11711" [0.7599, 0.7618, 0.7634, 0.7620, 0.7648, 0.7636]
     line "seed 42" [0.7616, 0.7619, 0.7572, 0.7625, 0.7599, 0.7597]
-    line "seed 1234" [0.7611, 0.7623, 0.7645, 0.7583, 0.7601, 0.7592]
+    line "seed 1234" [0.7611, 0.7622, 0.7645, 0.7578, 0.7601, 0.7592]
 ```
 
 The lines cross repeatedly. Seed 11711 ranks MMoE, `SMoE aux .001` and

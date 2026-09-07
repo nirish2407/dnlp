@@ -71,6 +71,65 @@ class BonusD2ResultsTest(ReportedNumbersTest):
                     msg=f"{config}: README quotes a standard deviation of {quoted}",
                 )
 
+    # Per-seed values are quoted to four decimals, so they must match the run
+    # they came from exactly, not merely to the three-decimal tolerance the
+    # aggregate tables use. Two wrong cells survived here until this check.
+    SEED_TOLERANCE = 0.00005 + 1e-9
+    CHART_ORDER = ("mt-prop", "mt-sqrt", "mt-mmoe",
+                   "mt-smoe", "mt-smoe-aux001", "mt-smoe-noaux")
+
+    def seed_mean(self, config, seed):
+        return next(r["metrics"]["mean"] for r in self.runs[config] if r["seed"] == seed)
+
+    def test_per_seed_chart_matches_every_run(self):
+        for seed in self.SEEDS:
+            quoted = re.search(r'line "seed %d" \[([\d., ]+)\]' % seed, self.readme)
+            self.assertIsNotNone(quoted, f"no chart line for seed {seed}")
+            values = [float(v) for v in quoted.group(1).split(",")]
+            self.assertEqual(len(values), len(self.CHART_ORDER))
+            for config, value in zip(self.CHART_ORDER, values):
+                with self.subTest(seed=seed, config=config):
+                    self.assertAlmostEqual(
+                        value, self.seed_mean(config, seed), delta=self.SEED_TOLERANCE,
+                        msg=f"chart quotes {value} for {config} at seed {seed}",
+                    )
+
+    def test_per_seed_tables_match_every_run(self):
+        """Both README tables that break a configuration out by seed."""
+        rows = {
+            "Proportional": "mt-prop",
+            "Square-root": "mt-sqrt",
+            "0.01 (Switch default)": "mt-smoe",
+            "0.001": "mt-smoe-aux001",
+            "0": "mt-smoe-noaux",
+        }
+        for label, config in rows.items():
+            with self.subTest(row=label):
+                row = find_row(self.readme, label)
+                # Skip the row label, which is itself numeric for the balancing
+                # weights, and drop the trailing "mean ± sd" cell.
+                numbers = [c for c in row[1:] if re.fullmatch(r"-?\d+\.\d+", c)]
+                quoted = numbers[-3:]
+                self.assertEqual(len(quoted), 3, f"{label}: expected three seed columns")
+                for seed, value in zip(self.SEEDS, [float(v) for v in quoted]):
+                    self.assertAlmostEqual(
+                        value, self.seed_mean(config, seed), delta=self.SEED_TOLERANCE,
+                        msg=f"{label}: quotes {value} for seed {seed}",
+                    )
+
+    def test_quoted_training_run_count(self):
+        """The run count in the README must match the screen report."""
+        replicated = {k: v for k, v in self.runs.items() if len(v) == 3}
+        single = {k: v for k, v in self.runs.items()
+                  if len(v) == 1 and v[0].get("seed") is not None}
+        total = 3 * len(replicated) + len(single)
+        self.assertIn(f"**{total} training runs**", self.readme,
+                      f"README should quote {total} training runs "
+                      f"({len(replicated)} replicated x 3 seeds + {len(single)} single-seed)")
+        self.assertIn(f"Nine configurations", self.readme)
+        self.assertEqual(len(replicated), 9)
+        self.assertEqual(len(single), 8)
+
     def test_submitted_model_is_the_mmoe_checkpoint(self):
         final = load_json(BONUS_TASK, "final_metrics.json")
         self.assertIn("mt-mmoe", final["checkpoint"])

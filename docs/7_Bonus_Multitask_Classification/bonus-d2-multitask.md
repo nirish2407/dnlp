@@ -241,7 +241,7 @@ read.
 - **Change.** `p(t) ∝ n_t^α` with α = 1.0, 0.5 and 0.0, at an identical
   optimizer-update budget.
 - **Result.** Square-root sampling scored above proportional sampling on
-  **every** seed (0.7618/0.7619/0.7623 against 0.7599/0.7616/0.7611), and
+  **every** seed (0.7618/0.7619/0.7622 against 0.7599/0.7616/0.7611), and
   uniform sampling bought STS (+0.023 against proportional) at a clear QQP
   cost (−0.010 against proportional).
 - **Discussion.** The expected trade appears exactly as predicted, and the
@@ -508,7 +508,7 @@ here — and it costs the router its ability to differentiate.
 
 | Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD | Load entropy (max 2.079) |
 |---|---:|---:|---:|---:|---:|
-| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 | 2.077 |
+| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7578 | 0.7608 ± 0.0026 | 2.077 |
 | 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 | 2.032 |
 | 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 | 1.484 |
 
