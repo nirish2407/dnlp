@@ -618,6 +618,11 @@ Every launcher above passes `--engine v2`. The default engine is the original
 training loop shared with the SST, STS and ETPC tasks, which has no multitask
 objective; running these configurations by hand needs `--engine v2` too.
 
+**Released weights.** The submitted MMoE checkpoint at seed 11711 is published
+at [`minbert-multitask-mmoe-sst-qqp-sts`](https://huggingface.co/MahmoudMohamed/minbert-multitask-mmoe-sst-qqp-sts). Its card quotes both the
+single-seed scores of that exact file and the three-seed mean this report uses,
+so the two cannot be confused.
+
 Tracked evidence:
 
 - `analysis/7_Bonus_Multitask_Classification/diag/architecture_screen.json` — development metrics and

@@ -757,6 +757,12 @@ number above answers a specific question. The parameters that *were* varied:
 score, not an unbiased estimate. The unbiased estimate of the same procedure is
 0.898.
 
+**Released weights.** The best single model of this study, the swap + R-Drop
+cross-encoder at 0.895, is published at
+[`minbert-qqp-crossencoder-rdrop`](https://huggingface.co/MahmoudMohamed/minbert-qqp-crossencoder-rdrop). Note that it is one member of the
+submitted ensemble, not the ensemble itself, so it scores 0.895 rather than
+0.898.
+
 The submitted test predictions in
 `predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
 ensemble. The full report, including the per-experiment protocol and the
@@ -1600,6 +1606,11 @@ the multitask model does not have, so including them would measure those rather
 than multitask transfer. STS has no separately reported result to compare
 against, so the multitask model is currently the only STS number in this
 repository.
+
+**Released weights.** The submitted MMoE checkpoint (seed 11711) is published
+at [`minbert-multitask-mmoe-sst-qqp-sts`](https://huggingface.co/MahmoudMohamed/minbert-multitask-mmoe-sst-qqp-sts). Its own development scores are
+the single-seed values 0.5162 / 0.8885 / 0.8854, mean 0.7634; the table above
+quotes the three-seed mean, which is the figure the method should be judged on.
 
 The submitted multitask model
 is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,

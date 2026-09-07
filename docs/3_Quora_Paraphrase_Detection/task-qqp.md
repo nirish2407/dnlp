@@ -317,6 +317,11 @@ augmentation, regularisation or scheduling flags used here; running these
 configurations by hand needs `--engine v2` too. The Part 1 baseline is the
 exception, since it *was* produced by that original loop.
 
+**Released weights.** The `rd05` checkpoint above is published at
+[`minbert-qqp-crossencoder-rdrop`](https://huggingface.co/MahmoudMohamed/minbert-qqp-crossencoder-rdrop), as safetensors with a `config.json`
+recording the architecture and the training recipe. It is the best *single*
+model, not the submitted ensemble.
+
 Tracked evidence:
 
 - `analysis/3_Quora_Paraphrase_Detection/diag/*.json` — per-model diagnostics and the ensemble report

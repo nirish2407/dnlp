@@ -16,6 +16,11 @@ predictions/_experiments/
 !predictions/bert/multitask/
 !predictions/bert/multitask/*-output.csv
 
+# Hugging Face export staging: weights and cards are built outside the repo and
+# published from there, so nothing of that belongs in Git.
+hf_export/
+*.safetensors
+
 # Re-downloadable or course-provided local material
 data/external/
 SS26_dnlp_ProjectDescription*
