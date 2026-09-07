@@ -74,7 +74,13 @@ class MultitaskBERT(nn.Module):
             elif config.option == "finetune":
                 param.requires_grad = True
 
-        self.task = getattr(config, "task", "qqp")
+        # A config without `task` was written by the original training loop,
+        # before the heads became task-conditional. Rebuild exactly what that
+        # model had, so its checkpoints still load and that loop still runs.
+        self.task = getattr(config, "task", None)
+        self.legacy = self.task is None
+        if self.legacy:
+            self.task = "legacy"
         # QQP head.
         #   'cross' : one joint pass over [CLS] q1 [SEP] q2 [SEP] -> 768-d [CLS]
         #   'bi'    : two Siamese passes, concatenated -> 1536-d (the Part 1 baseline)
@@ -88,14 +94,16 @@ class MultitaskBERT(nn.Module):
         # and diagnostic checkpoints.
         self.sentiment_classifier = None
         self.similarity_classifier = None
-        if self.task in {"sst", "multitask"}:
+        if self.legacy or self.task in {"sst", "multitask"}:
             self.sentiment_classifier = nn.Linear(BERT_HIDDEN_SIZE, N_SENTIMENT_CLASSES)
 
         # STS head.
         #   'cosine' : parameter-free cosine of two pooled vectors (single-task STS)
         #   'cross'  : learned head over the joint pair encoding (required by Bonus D.2)
         #   'bi'     : learned head over the two concatenated pooled vectors
-        self.sts_mode = getattr(config, "sts_mode", "cross")
+        # The original model had no similarity head at all: it scored STS with a
+        # parameter-free cosine, which is what "cosine" reproduces.
+        self.sts_mode = getattr(config, "sts_mode", "cosine" if self.legacy else "cross")
         if self.task in {"sts", "multitask"} and self.sts_mode != "cosine":
             sts_in = BERT_HIDDEN_SIZE if self.sts_mode == "cross" else BERT_HIDDEN_SIZE * 2
             self.similarity_classifier = nn.Linear(sts_in, 1)
@@ -359,8 +367,257 @@ def save_model(model, optimizer, args, config, filepath):
     print(f"Saving the model to {filepath}.")
 
 
+# --- Training entry points ---------------------------------------------------
+# Two engines live side by side.
+#
+#   train_multitask        the original loop, owned by the SST, STS and ETPC
+#                          task owners. Restored here byte-for-byte and kept as
+#                          the default so their documented commands and their
+#                          reported numbers stay reproducible: plain
+#                          AdamW(lr) with no weight decay and no scheduler.
+#   train_multitask_v2     the Part 2 / Bonus D.2 engine used by the QQP and
+#                          multitask work, reached only with --engine v2.
+#
+# --weight_decay, --warmup_ratio, --early_stop_* and the augmentation flags are
+# read by the v2 engine only; the legacy loop ignores them.
+
+
 def train_multitask(args):
-    """Train through the corrected Part 2 / Bonus Task 2 engine."""
+    device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
+
+    # Load all datasets (train and dev splits)
+    sst_train_data, _, quora_train_data, sts_train_data, etpc_train_data = load_multitask_data(
+        args.sst_train, args.quora_train, args.sts_train, args.etpc_train, split="train"
+    )
+    sst_dev_data, _, quora_dev_data, sts_dev_data, etpc_dev_data = load_multitask_data(
+        args.sst_dev, args.quora_dev, args.sts_dev, args.etpc_dev, split="train"
+    )
+
+    # Initialize all dataloaders as None — only relevant ones will be set below
+    sst_train_dataloader = None
+    sst_dev_dataloader = None
+    quora_train_dataloader = None
+    quora_dev_dataloader = None
+    sts_train_dataloader = None
+    sts_dev_dataloader = None
+    etpc_train_dataloader = None
+    etpc_dev_dataloader = None
+
+    # SST dataset — sentiment classification
+    if args.task == "sst" or args.task == "multitask":
+        sst_train_data = SentenceClassificationDataset(sst_train_data, args)
+        sst_dev_data = SentenceClassificationDataset(sst_dev_data, args)
+
+        sst_train_dataloader = DataLoader(
+            sst_train_data,
+            shuffle=True,
+            batch_size=args.batch_size,
+            collate_fn=sst_train_data.collate_fn,
+        )
+        sst_dev_dataloader = DataLoader(
+            sst_dev_data,
+            shuffle=False,
+            batch_size=args.batch_size,
+            collate_fn=sst_dev_data.collate_fn,
+        )
+
+    # STS dataset — semantic textual similarity (regression task)
+    if args.task == "sts" or args.task == "multitask":
+        # isRegression=True ensures labels are treated as floats not class indices
+        sts_train_data = SentencePairDataset(sts_train_data, args, isRegression=True)
+        sts_dev_data = SentencePairDataset(sts_dev_data, args, isRegression=True)
+
+        sts_train_dataloader = DataLoader(
+            sts_train_data,
+            shuffle=True,
+            batch_size=args.batch_size,
+            collate_fn=sts_train_data.collate_fn,
+        )
+        sts_dev_dataloader = DataLoader(
+            sts_dev_data,
+            shuffle=False,
+            batch_size=args.batch_size,
+            collate_fn=sts_dev_data.collate_fn,
+        )
+        print(
+            f"STS train batches per epoch: {len(sts_train_dataloader)}; dev batches: {len(sts_dev_dataloader)}",
+            flush=True,
+        )
+
+    # QQP dataset — paraphrase detection (implemented by teammate)
+    if args.task == "qqp" or args.task == "multitask":
+        quora_train_data = SentencePairDataset(quora_train_data, args)
+        quora_dev_data = SentencePairDataset(quora_dev_data, args)
+        quora_train_dataloader = DataLoader(
+            quora_train_data, shuffle=True, batch_size=args.batch_size,
+            collate_fn=quora_train_data.collate_fn,
+        )
+        quora_dev_dataloader = DataLoader(
+            quora_dev_data, shuffle=False, batch_size=args.batch_size,
+            collate_fn=quora_dev_data.collate_fn,
+        )
+
+    # Model config
+    config = {
+        "hidden_dropout_prob": args.hidden_dropout_prob,
+        "hidden_size": BERT_HIDDEN_SIZE,
+        "data_dir": ".",
+        "option": args.option,
+        "local_files_only": args.local_files_only,
+    }
+
+    config = SimpleNamespace(**config)
+
+    separator = "-" * 30
+    print(separator, flush=True)
+    print("    BERT Model Configuration", flush=True)
+    print(separator, flush=True)
+    print(
+        pformat({k: v for k, v in vars(args).items() if "csv" not in str(v)}),
+        flush=True,
+    )
+    print(separator, flush=True)
+    print(f"Using device: {device}", flush=True)
+    print(f"Training task: {args.task}", flush=True)
+
+    model = MultitaskBERT(config)
+    model = model.to(device)
+
+    lr = args.lr
+    optimizer = AdamW(model.parameters(), lr=lr)
+    best_dev_acc = float("-inf")
+
+    print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
+
+    # Training loop
+    for epoch in range(args.epochs):
+        model.train()
+        train_loss = 0
+        num_batches = 0
+
+        # SST training — cross entropy loss for 5-class sentiment classification
+        if args.task == "sst" or args.task == "multitask":
+            for batch in tqdm(
+                sst_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
+            ):
+                b_ids, b_mask, b_labels = (
+                    batch["token_ids"],
+                    batch["attention_mask"],
+                    batch["labels"],
+                )
+
+                b_ids = b_ids.to(device)
+                b_mask = b_mask.to(device)
+                b_labels = b_labels.to(device)
+
+                optimizer.zero_grad()
+                logits = model.predict_sentiment(b_ids, b_mask)
+                loss = F.cross_entropy(logits, b_labels.view(-1))
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
+
+                train_loss += loss.item()
+                num_batches += 1
+
+        # STS training — MSE loss for regression (predicting similarity score 0-5)
+        if args.task == "sts" or args.task == "multitask":
+            for batch in tqdm(
+                sts_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE
+            ):
+                b_ids_1 = batch["token_ids_1"].to(device)
+                b_mask_1 = batch["attention_mask_1"].to(device)
+                b_ids_2 = batch["token_ids_2"].to(device)
+                b_mask_2 = batch["attention_mask_2"].to(device)
+                b_labels = batch["labels"].float().to(device)
+
+                optimizer.zero_grad()
+                logits = model.predict_similarity(
+                    b_ids_1, b_mask_1, b_ids_2, b_mask_2
+                )
+                # MSE loss since STS is a regression task
+                loss = F.mse_loss(logits, b_labels)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
+
+                train_loss += loss.item()
+                num_batches += 1
+
+        # QQP training — binary cross entropy loss for paraphrase detection
+        if args.task == "qqp" or args.task == "multitask":
+            for batch in tqdm(quora_train_dataloader, desc=f"train-{epoch+1:02}", disable=TQDM_DISABLE):
+                b_ids1, b_mask1, b_ids2, b_mask2, b_labels = (
+                    batch["token_ids_1"].to(device),
+                    batch["attention_mask_1"].to(device),
+                    batch["token_ids_2"].to(device),
+                    batch["attention_mask_2"].to(device),
+                    batch["labels"].to(device),
+                )
+                optimizer.zero_grad()
+                logits = model.predict_paraphrase(b_ids1, b_mask1, b_ids2, b_mask2)
+                loss = F.binary_cross_entropy_with_logits(
+                    logits.squeeze(), b_labels.float().squeeze()
+                )
+                loss.backward()
+                optimizer.step()
+                train_loss += loss.item()
+                num_batches += 1
+
+        if args.task == "etpc" or args.task == "multitask":
+            # Trains the model on the etpc dataset
+            ### TODO - teammate implements this
+            pass
+
+        train_loss = train_loss / num_batches
+
+        # Evaluate on train and dev sets after each epoch
+        quora_train_acc, _, _, sst_train_acc, _, _, sts_train_corr, _, _, etpc_train_acc, _, _ = (
+            model_eval_multitask(
+                sst_train_dataloader,
+                quora_train_dataloader,
+                sts_train_dataloader,
+                etpc_train_dataloader,
+                model=model,
+                device=device,
+                task=args.task,
+            )
+        )
+
+        quora_dev_acc, _, _, sst_dev_acc, _, _, sts_dev_corr, _, _, etpc_dev_acc, _, _ = (
+            model_eval_multitask(
+                sst_dev_dataloader,
+                quora_dev_dataloader,
+                sts_dev_dataloader,
+                etpc_dev_dataloader,
+                model=model,
+                device=device,
+                task=args.task,
+            )
+        )
+
+        # Select the relevant metric for the current task
+        train_acc, dev_acc = {
+            "sst": (sst_train_acc, sst_dev_acc),
+            "sts": (sts_train_corr, sts_dev_corr),
+            "qqp": (quora_train_acc, quora_dev_acc),
+            "etpc": (etpc_train_acc, etpc_dev_acc),
+            "multitask": (0, 0),  # TODO
+        }[args.task]
+
+        print(
+            f"Epoch {epoch+1:02} ({args.task}): train loss :: {train_loss:.3f}, train :: {train_acc:.3f}, dev :: {dev_acc:.3f}",
+            flush=True,
+        )
+
+        # Save model checkpoint if dev performance improved
+        if dev_acc > best_dev_acc:
+            best_dev_acc = dev_acc
+            save_model(model, optimizer, args, config, args.filepath)
+
+
+def train_multitask_v2_entry(args):
+    """Train through the corrected Part 2 / Bonus Task 2 engine (--engine v2)."""
     from multitask_training import train_multitask_v2
 
     return train_multitask_v2(
@@ -375,6 +632,52 @@ def train_multitask(args):
     )
 
 
+def run_training(args):
+    """Dispatch to the engine named by --engine."""
+    if args.engine == "v2":
+        return train_multitask_v2_entry(args)
+    if args.task == "multitask":
+        raise SystemExit(
+            "--task multitask needs --engine v2; the legacy loop has no "
+            "multitask objective (it reports a fixed 0.0 for the metric)."
+        )
+    print(
+        "engine=legacy: AdamW(lr) with no weight decay and no scheduler; "
+        "--weight_decay, --warmup_ratio and --early_stop_* are ignored.",
+        flush=True,
+    )
+    return train_multitask(args)
+
+
+def infer_checkpoint_config(saved):
+    """Fill in fields a pre-Part-2 checkpoint's config does not carry.
+
+    Two different models were both saved with the same five-key config: the
+    Part 1 QQP model, which had only a paraphrase head, and the original
+    multitask model, which also had a sentiment head. The config cannot tell
+    them apart, so the head set is read back off the stored parameters.
+    """
+    config = saved["model_config"]
+    if getattr(config, "task", None) is not None:
+        return config
+
+    keys = set(saved["model"])
+    has_sst = any(k.startswith("sentiment_classifier") for k in keys)
+    has_sts_head = any(k.startswith("similarity_classifier") for k in keys)
+
+    if not has_sst and not has_sts_head:
+        # Part 1 QQP: paraphrase head only.
+        config.task = "qqp"
+    else:
+        config.task = "multitask" if has_sts_head else "sst"
+    if not hasattr(config, "sts_mode"):
+        config.sts_mode = "cross" if has_sts_head else "cosine"
+    weight = saved["model"].get("paraphrase_classifier.weight")
+    if weight is not None and not hasattr(config, "para_mode"):
+        config.para_mode = "cross" if weight.shape[1] == BERT_HIDDEN_SIZE else "bi"
+    return config
+
+
 def test_model(args):
     with torch.no_grad():
         device = torch.device("cuda") if args.use_gpu else torch.device("cpu")
@@ -382,7 +685,7 @@ def test_model(args):
             saved = torch.load(args.filepath, weights_only=False)
         except TypeError:
             saved = torch.load(args.filepath)
-        config = saved["model_config"]
+        config = infer_checkpoint_config(saved)
 
         model = MultitaskBERT(config)
         model.load_state_dict(saved["model"])
@@ -402,6 +705,17 @@ def get_args():
         help='choose between "sst","sts","qqp","etpc","multitask" to train for different tasks ',
         choices=("sst", "sts", "qqp", "etpc", "multitask"),
         default="sst",
+    )
+    parser.add_argument(
+        "--engine",
+        type=str,
+        choices=("legacy", "v2"),
+        default="legacy",
+        help="training engine. 'legacy' (default) is the original loop owned by "
+        "the SST/STS/ETPC task owners, kept byte-for-byte so their commands and "
+        "reported numbers reproduce. 'v2' is the Part 2 / Bonus D.2 engine used "
+        "by the QQP and multitask work; the augmentation, regularisation and "
+        "scheduling flags apply to it only.",
     )
 
     # Model configuration
@@ -823,5 +1137,5 @@ if __name__ == "__main__":
     os.makedirs("models", exist_ok=True)
     os.makedirs("predictions/bert", exist_ok=True)
     os.makedirs("predictions/bert/multitask", exist_ok=True)
-    train_multitask(args)
+    run_training(args)
     test_model(args)

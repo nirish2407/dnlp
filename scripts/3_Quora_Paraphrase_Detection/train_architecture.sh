@@ -47,7 +47,7 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-COMMON="--use_gpu --local_files_only --option finetune --task qqp --seed ${SEED}"
+COMMON="--engine v2 --use_gpu --local_files_only --option finetune --task qqp --seed ${SEED}"
 
 case "${EXP}" in
   e0)   # Part 1 baseline, reproduced: Siamese bi-encoder, additive head

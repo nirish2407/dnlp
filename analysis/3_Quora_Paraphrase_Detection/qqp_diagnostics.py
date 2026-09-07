@@ -33,7 +33,7 @@ _REPO_ROOT = os.path.dirname(
 )
 sys.path.insert(0, _REPO_ROOT)
 from datasets import SentencePairDataset, load_multitask_data  # noqa: E402
-from multitask_classifier import MultitaskBERT  # noqa: E402
+from multitask_classifier import MultitaskBERT, infer_checkpoint_config  # noqa: E402
 
 
 def jaccard(a, b):
@@ -84,7 +84,7 @@ def main():
         saved = torch.load(cli.ckpt, map_location=device, weights_only=False)
     except TypeError:
         saved = torch.load(cli.ckpt, map_location=device)
-    cfg, targs = saved["model_config"], saved["args"]
+    cfg, targs = infer_checkpoint_config(saved), saved["args"]
     model = MultitaskBERT(cfg)
     model.load_state_dict(saved["model"])
     model.to(device).eval()

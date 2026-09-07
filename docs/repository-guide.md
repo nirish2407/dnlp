@@ -122,6 +122,29 @@ suite afterwards.
 single-task STS model and the Bonus D.2 multitask model each keep the head they
 were trained with.
 
+### Two training engines
+
+`multitask_classifier.py` carries two training paths, selected by `--engine`:
+
+| Engine | What it is | Used by |
+|---|---|---|
+| `legacy` (default) | the original loop, restored byte-for-byte | SST, STS, ETPC |
+| `v2` | the Part 2 / Bonus D.2 engine in `multitask_training.py` | QQP, multitask |
+
+The legacy loop uses plain `AdamW(lr)` with no weight decay and no scheduler,
+so the numbers the SST and STS owners reported reproduce from the commands they
+documented. It ignores `--weight_decay`, `--warmup_ratio`, `--early_stop_*` and
+every augmentation flag; those belong to `v2`, which the launchers under
+`scripts/3_*` and `scripts/7_*` pass explicitly. `--task multitask` requires
+`v2` and refuses to run on the legacy loop, whose multitask branch is a stub.
+
+Checkpoints written before Part 2 carry a five-key config with no `task` field,
+and two different models share that shape: the Part 1 QQP model, with only a
+paraphrase head, and the original multitask model, which also had a sentiment
+head. `infer_checkpoint_config` tells them apart by reading the stored
+parameters, so both still load. `tests/test_shared_code_compatibility.py` pins
+all of this.
+
 ## Conventions for a new task contribution
 
 1. Put long-running launchers under `scripts/<n>_<Task_Name>/` and keep them

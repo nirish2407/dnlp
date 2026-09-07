@@ -53,7 +53,7 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-COMMON="--use_gpu --local_files_only --option finetune --task qqp --seed ${SEED}"
+COMMON="--engine v2 --use_gpu --local_files_only --option finetune --task qqp --seed ${SEED}"
 
 # Phase 0 findings baked in:
 #   reinit_layers 0  -- e1b (0.890) beat e2 (0.884) and had converged; e2 was still

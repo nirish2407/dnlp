@@ -235,11 +235,16 @@ class MultitaskModelTests(unittest.TestCase):
         side_effect=lambda *args, **kwargs: _FakeBert(),
     )
     def test_legacy_qqp_configuration_adds_no_new_checkpoint_parameters(self, _):
+        # A config with no `task` now means the original multitask model, which
+        # had a sentiment head. A Part 1 QQP checkpoint is reached by naming the
+        # task explicitly, which infer_checkpoint_config does from the stored
+        # parameters. See tests/test_shared_code_compatibility.py.
         config = SimpleNamespace(
             local_files_only=True,
             option="finetune",
             hidden_dropout_prob=0.1,
             para_mode="cross",
+            task="qqp",
         )
         first = MultitaskBERT(config)
         second = MultitaskBERT(config)

@@ -502,6 +502,11 @@ python multitask_classifier.py \
   --local_files_only
 ```
 
+This runs on the default `--engine legacy`, the original training loop shared
+with the SST, STS and ETPC tasks. The Part 2 work uses a second engine, which
+the launchers below select with `--engine v2`; only that engine reads the
+augmentation, regularisation and scheduling flags.
+
 The Part 2 experiments are driven by two launchers, each taking an experiment
 name and a seed and printing the exact hyperparameters it uses:
 

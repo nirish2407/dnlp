@@ -26,7 +26,7 @@ _REPO_ROOT = os.path.dirname(
 sys.path.insert(0, _REPO_ROOT)
 
 from datasets import SentencePairDataset, preprocess_string  # noqa: E402
-from multitask_classifier import MultitaskBERT  # noqa: E402
+from multitask_classifier import MultitaskBERT, infer_checkpoint_config  # noqa: E402
 
 
 def parse_args():
@@ -103,7 +103,7 @@ def load_model(checkpoint, device, batch_size):
         saved = torch.load(checkpoint, map_location="cpu", weights_only=False)
     except TypeError:
         saved = torch.load(checkpoint, map_location="cpu")
-    config = saved["model_config"]
+    config = infer_checkpoint_config(saved)
     train_args = saved["args"]
     model = MultitaskBERT(config)
     model.load_state_dict(saved["model"])
