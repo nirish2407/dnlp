@@ -1,0 +1,132 @@
+{
+  "checkpoints": [
+    "models/finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-paws20-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-paws10-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-swp.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e3-s42.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e3-s1234.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-base-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-base-s42.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-base-s1234.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e4-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e4-s42.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e4-s1234.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0--clo-swp-f1.0-w1.0-bnone-s11711.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e43-s42.pt",
+    "models/finetune-4-2e-05-qqp-cross-ri0-e43-s1234.pt"
+  ],
+  "cross_fitted": {
+    "accuracy": 0.8980552348814492,
+    "folds": [
+      {
+        "fold": 0,
+        "held_out_accuracy": 0.9008435696314933,
+        "held_out_examples": 6757,
+        "selected": [
+          "finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e43-s42.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-paws20-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s11711.pt"
+        ],
+        "selection_accuracy": 0.9004292163102198,
+        "threshold": 0.5976445078849792
+      },
+      {
+        "fold": 1,
+        "held_out_accuracy": 0.8924078733165606,
+        "held_out_examples": 6757,
+        "selected": [
+          "finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-swp.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e43-s1234.pt"
+        ],
+        "selection_accuracy": 0.9022422852068379,
+        "threshold": 0.5504417419433594
+      },
+      {
+        "fold": 2,
+        "held_out_accuracy": 0.9023235163534112,
+        "held_out_examples": 6757,
+        "selected": [
+          "finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e43-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-paws10-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-base-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s11711.pt"
+        ],
+        "selection_accuracy": 0.8999851994375786,
+        "threshold": 0.5707213878631592
+      },
+      {
+        "fold": 3,
+        "held_out_accuracy": 0.8966844286560095,
+        "held_out_examples": 6756,
+        "selected": [
+          "finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-base-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-paws20-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e4-s11711.pt"
+        ],
+        "selection_accuracy": 0.9010249010249011,
+        "threshold": 0.5892752408981323
+      },
+      {
+        "fold": 4,
+        "held_out_accuracy": 0.89801657785672,
+        "held_out_examples": 6756,
+        "selected": [
+          "finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-base-s42.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-e43-s42.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-base-s1234.pt",
+          "finetune-4-2e-05-qqp-cross-ri0-paws10-s11711.pt"
+        ],
+        "selection_accuracy": 0.9006549006549006,
+        "threshold": 0.4982389807701111
+      }
+    ]
+  },
+  "first_checkpoint_baseline": {
+    "accuracy_at_0.5": 0.8947695586537607,
+    "checkpoint": "models/finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt"
+  },
+  "paired_bootstrap_refit_vs_first_checkpoint": {
+    "ci95": [
+      0.0040256933960867896,
+      0.007518574430926798
+    ],
+    "mean_accuracy_difference": 0.005813175265666164,
+    "samples": 2000,
+    "two_sided_p": 0.0009995002498750624
+  },
+  "protocol": {
+    "equal_member_weights": true,
+    "folds": 5,
+    "official_test_labels_used": false,
+    "seed": 11711,
+    "selection_split": "data/quora-paraphrase-dev.csv",
+    "symmetry_average": false
+  },
+  "refit_on_all_dev": {
+    "accuracy_at_0.5": 0.8993576650978302,
+    "accuracy_at_selected_threshold": 0.9005712932540035,
+    "probability_metrics": {
+      "brier": 0.08055338140313571,
+      "ece_15": 0.056548564850021604,
+      "nll": 0.31670978623803786
+    },
+    "selected": [
+      "models/finetune-4-2e-05-qqp-cross-ri0-rd05-s11711.pt",
+      "models/finetune-4-2e-05-qqp-cross-ri0-base-s1234.pt",
+      "models/finetune-4-2e-05-qqp-cross-ri0-e43-s42.pt",
+      "models/finetune-4-2e-05-qqp-cross-ri0-paws10-s11711.pt",
+      "models/finetune-4-2e-05-qqp-cross-ri0-e4-s42.pt"
+    ],
+    "threshold": 0.5981568098068237
+  }
+}
