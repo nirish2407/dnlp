@@ -602,14 +602,21 @@ sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh
 sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh
 sbatch scripts/7_Bonus_Multitask_Classification/run_final_inference.sh
 
-# Routing diagnostics for the two sparse models discussed at the end
+# Routing diagnostics for all three balancing weights discussed at the end
 sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh \
   models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-s11711.pt \
   analysis/7_Bonus_Multitask_Classification/diag/routing_smoe.json
 sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh \
+  models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-aux001-s11711.pt \
+  analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_aux001.json
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh \
   models/finetune-4-2e-05-multitask-cross-ri0-bonus2-mt-smoe-noaux-s11711.pt \
   analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_noaux.json
 ```
+
+Every launcher above passes `--engine v2`. The default engine is the original
+training loop shared with the SST, STS and ETPC tasks, which has no multitask
+objective; running these configurations by hand needs `--engine v2` too.
 
 Tracked evidence:
 
@@ -623,11 +630,16 @@ Tracked evidence:
   of the submitted MMoE model
 - `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe.json` — sparse routing statistics at
   balancing weight 0.01
+- `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_aux001.json` — the same at the
+  intermediate weight 0.001
 - `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_noaux.json` — the same with the
   balancing loss removed
 - `predictions/bert/multitask/` — the submitted MMoE model's train/dev/test outputs
 - `tests/7_Bonus_Multitask_Classification/test_sparse_moe.py`, `tests/7_Bonus_Multitask_Classification/test_bonus_multitask.py` — router, schedule,
   shape, and safety tests
+- `tests/7_Bonus_Multitask_Classification/test_reported_numbers.py` — recomputes every
+  value in the tables above from the JSON reports and fails if the report and
+  its source disagree
 
 ## Limitations
 

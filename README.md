@@ -1389,6 +1389,11 @@ Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
 same number of optimizer updates for every sampling schedule so that the
 schedule and not the compute budget is what changes. 22 training runs in total.
 
+The launcher passes `--engine v2`, the training engine this task needs. The
+default engine is the original loop shared with the SST, STS and ETPC tasks; it
+has no multitask objective and refuses `--task multitask`, so a hand-written
+command needs `--engine v2` as well.
+
 ## 7.3) Baseline Implementation
 
 ### 7.3.1) Model Configuration

@@ -303,6 +303,12 @@ sbatch scripts/3_Quora_Paraphrase_Detection/run_diagnostics.sh rd05 paws10 paws2
 sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh plain
 ```
 
+Every training launcher above passes `--engine v2`. The default engine is the
+original loop shared with the SST, STS and ETPC tasks, which reads none of the
+augmentation, regularisation or scheduling flags used here; running these
+configurations by hand needs `--engine v2` too. The Part 1 baseline is the
+exception, since it *was* produced by that original loop.
+
 Tracked evidence:
 
 - `analysis/3_Quora_Paraphrase_Detection/diag/*.json` — per-model diagnostics and the ensemble report
@@ -310,6 +316,9 @@ Tracked evidence:
   final predictions
 - `tests/3_Quora_Paraphrase_Detection/test_qqp_part2.py` — loss, ensemble-selection and submission-safety
   tests
+- `tests/3_Quora_Paraphrase_Detection/test_reported_numbers.py` — recomputes every
+  value in the tables above from the JSON reports and fails if the report and
+  its source disagree
 
 ## Limitations
 
