@@ -25,14 +25,14 @@ and saved["model"] with bert.* prefixed keys, which that function filters and
 loads with a STRICT load_state_dict.
 """
 
-# Lives in sts_analysis/, but bert.py / multitask_classifier.py / optimizer.py
+# Lives in analysis/2_Semantic_Textual_Similarity/, but bert.py / multitask_classifier.py / optimizer.py
 # / tokenizer.py stay at the repo root. Puts the root on sys.path regardless
-# of the caller's cwd, so `python sts_analysis/nli_pretrain.py` from the repo
-# root (the convention every sts_slurm_scripts/ job uses) resolves them.
+# of the caller's cwd, so `python analysis/2_Semantic_Textual_Similarity/nli_pretrain.py` from the repo
+# root (the convention every scripts/2_Semantic_Textual_Similarity/ job uses) resolves them.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import csv

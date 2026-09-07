@@ -86,12 +86,12 @@ CKPT="models/finetune-${EPOCHS}-${LR}-sts-${NAME}.pt"
 if [ -f "$CKPT" ]; then
     echo ""
     echo "=== centering: $NAME ==="
-    python -u sts_analysis/apply_centering.py \
+    python -u analysis/2_Semantic_Textual_Similarity/apply_centering.py \
         --checkpoint "$CKPT" \
         --use_gpu \
         --sts_dev_out "predictions/bert/sts-similarity-dev-output-${NAME}-centered.csv" \
         --sts_test_out "predictions/bert/sts-similarity-test-output-${NAME}-centered.csv" \
-        --results_out "sts_results/centering_${NAME}.json"
+        --results_out "analysis/2_Semantic_Textual_Similarity/diag/centering_${NAME}.json"
 else
     echo "WARNING: $CKPT not found, skipping centering for $NAME" >&2
 fi
@@ -99,5 +99,5 @@ fi
 echo ""
 echo "========================================"
 echo "config $NAME finished: $(date)"
-[ -f "sts_results/centering_${NAME}.json" ] && cat "sts_results/centering_${NAME}.json"
+[ -f "analysis/2_Semantic_Textual_Similarity/diag/centering_${NAME}.json" ] && cat "analysis/2_Semantic_Textual_Similarity/diag/centering_${NAME}.json"
 echo "========================================"

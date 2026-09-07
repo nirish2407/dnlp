@@ -8,6 +8,16 @@ logdir
 models
 slurm_files
 
+# NLI data. Raw SNLI/MultiNLI is 1.7G and the preprocessed train csv is 123M,
+# both way over GitHub's 100M file limit, and we shouldn't be redistributing
+# these datasets anyway. Regenerate with:
+#   python preprocess_nli.py
+dataset_new/
+data/nli-train.csv
+data/nli-dev.csv
+
+.DS_Store
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -161,6 +171,19 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# analysis/2_Semantic_Textual_Similarity/ is deliberately NOT ignored. README
+# section 2 embeds six figures from its plots/ subfolder and cites numbers
+# from the JSON files in diag/, so a blanket ignore here would ship the
+# README with six broken images and no way for a reader to check a single
+# number.
+#
+# The per-example probe dumps ARE ignored: 7.6M of intermediate float arrays
+# that only residual_bootstrap.py consumes, and the summary JSON it produces
+# is committed anyway. Regenerate them with:
+#   python analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py \
+#       --checkpoints <tags> --use_gpu --dump_predictions
+analysis/2_Semantic_Textual_Similarity/diag/*.npz
 
 # PyCharm
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can

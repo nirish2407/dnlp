@@ -25,7 +25,7 @@ why the training commands documented there had to be reconstructed from each
 checkpoint's own saved args instead. Re-running inference directly from the
 checkpoints is the only source that is actually guaranteed to exist.
 
-    python sts_analysis/compare_seeds.py \
+    python analysis/2_Semantic_Textual_Similarity/compare_seeds.py \
         --checkpoints models/finetune-6-1e-05-sts-tunedC.pt \
                        models/finetune-6-1e-05-sts-tunedC_seed2026.pt \
                        models/finetune-6-1e-05-sts-tunedC_seed42.pt
@@ -34,14 +34,14 @@ With 3 seeds, the reported std is a rough sense of spread, not a rigorous
 estimate, and should be reported as such rather than with false precision.
 """
 
-# Lives in sts_analysis/, but bert.py / tokenizer.py / multitask_classifier.py
+# Lives in analysis/2_Semantic_Textual_Similarity/, but bert.py / tokenizer.py / multitask_classifier.py
 # etc. stay at the repo root. Puts the root on sys.path regardless of the
-# caller's cwd, so `python sts_analysis/compare_seeds.py` from the repo root
-# (the convention every sts_slurm_scripts/ job uses) resolves them.
+# caller's cwd, so `python analysis/2_Semantic_Textual_Similarity/compare_seeds.py` from the repo root
+# (the convention every scripts/2_Semantic_Textual_Similarity/ job uses) resolves them.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import csv

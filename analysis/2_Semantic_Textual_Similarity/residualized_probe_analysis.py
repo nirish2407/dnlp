@@ -12,14 +12,14 @@ Residual probe scores are an UPPER BOUND, not a measurement: whatever lexical
 structure the residualization target misses still gets counted as "residual".
 """
 
-# Lives in sts_analysis/, but tokenizer.py stays at the repo root. Puts the
+# Lives in analysis/2_Semantic_Textual_Similarity/, but tokenizer.py stays at the repo root. Puts the
 # root on sys.path regardless of the caller's cwd, so
-# `python sts_analysis/residualized_probe_analysis.py` from the repo root
-# (the convention every sts_slurm_scripts/ job uses) resolves it.
+# `python analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py` from the repo root
+# (the convention every scripts/2_Semantic_Textual_Similarity/ job uses) resolves it.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import itertools
@@ -374,8 +374,8 @@ def get_args():
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
-    parser.add_argument("--output_dir", type=str, default="sts_results/")
-    parser.add_argument("--plot_dir", type=str, default="sts_results/plots/")
+    parser.add_argument("--output_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
+    parser.add_argument("--plot_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/plots/")
     parser.add_argument(
         "--dump_predictions", action="store_true",
         help="also save per-example dev predictions to residual_probe_preds_<tag>.npz "

@@ -19,19 +19,19 @@ It reads the checkpoint's own pooling from the saved model_config, so it stays
 correct if the training-time pooling changes. It writes new prediction files and
 never touches existing ones.
 
-    python sts_analysis/apply_centering.py --checkpoint models/finetune-5-1e-05-sts-tuned.pt \
+    python analysis/2_Semantic_Textual_Similarity/apply_centering.py --checkpoint models/finetune-5-1e-05-sts-tuned.pt \
         --sts_dev_out predictions/bert/sts-similarity-dev-output-centered.csv \
         --sts_test_out predictions/bert/sts-similarity-test-output-centered.csv
 """
 
-# Lives in sts_analysis/, but bert.py / tokenizer.py / multitask_classifier.py
+# Lives in analysis/2_Semantic_Textual_Similarity/, but bert.py / tokenizer.py / multitask_classifier.py
 # etc. stay at the repo root. Puts the root on sys.path regardless of the
-# caller's cwd, so `python sts_analysis/apply_centering.py` from the repo
-# root (the convention every sts_slurm_scripts/ job uses) resolves them.
+# caller's cwd, so `python analysis/2_Semantic_Textual_Similarity/apply_centering.py` from the repo
+# root (the convention every scripts/2_Semantic_Textual_Similarity/ job uses) resolves them.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import csv

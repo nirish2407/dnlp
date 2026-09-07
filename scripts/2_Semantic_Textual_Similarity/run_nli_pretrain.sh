@@ -46,10 +46,10 @@ cd ~/dnlp
 # ----------------------------------------------------------------------------
 if [ ! -f data/nli-train.csv ]; then
     echo "data/nli-train.csv missing, running preprocessing first"
-    python -u sts_analysis/preprocess_nli.py
+    python -u analysis/2_Semantic_Textual_Similarity/preprocess_nli.py
 fi
 
-python -u sts_analysis/nli_pretrain.py \
+python -u analysis/2_Semantic_Textual_Similarity/nli_pretrain.py \
     --nli_train data/nli-train.csv \
     --nli_dev data/nli-dev.csv \
     --filepath models/nli-biencoder.pt \

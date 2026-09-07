@@ -26,11 +26,11 @@ particular is typically LARGER than example variance for BERT fine-tuning, so a
 difference that clears this interval is necessary but not sufficient evidence --
 multiple training seeds are the complementary experiment.
 
-Input: sts_results/residual_probe_preds_<tag>.npz, written by
+Input: analysis/2_Semantic_Textual_Similarity/diag/residual_probe_preds_<tag>.npz, written by
 residualized_probe_analysis.py --dump_predictions. That flag is off by default,
 so generate the dumps once before running this:
 
-    python sts_analysis/residualized_probe_analysis.py \
+    python analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py \
         --checkpoints random_init pretrained part1 meanpool tunedC \
         --use_gpu --dump_predictions
 """
@@ -71,7 +71,7 @@ def load_dumps(results_dir, tags):
         if not os.path.exists(path):
             raise FileNotFoundError(
                 f"Missing {path}.\nGenerate the dumps first:\n"
-                f"  python sts_analysis/residualized_probe_analysis.py --checkpoints {' '.join(tags)} "
+                f"  python analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py --checkpoints {' '.join(tags)} "
                 f"--use_gpu --dump_predictions"
             )
         data[tag] = np.load(path)
@@ -209,7 +209,7 @@ def plot_ci(data, tags, metrics, cell, n_boot, seed, alpha, baseline, out_path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--results_dir", type=str, default="sts_results/")
+    parser.add_argument("--results_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
     parser.add_argument("--tags", type=str, nargs="+", default=list(DEFAULT_TAGS))
     parser.add_argument(
         "--metrics", type=str, nargs="+", default=["residual", "cos_lexical"],
@@ -224,8 +224,8 @@ def main():
         "--baseline", type=str, default="pretrained",
         help="condition every paired difference is taken against",
     )
-    parser.add_argument("--out", type=str, default="sts_results/residual_bootstrap.json")
-    parser.add_argument("--plot_out", type=str, default="sts_results/plots/residual_bootstrap_ci.png")
+    parser.add_argument("--out", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/residual_bootstrap.json")
+    parser.add_argument("--plot_out", type=str, default="analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci.png")
     parser.add_argument("--no_plot", action="store_true")
     args = parser.parse_args()
 

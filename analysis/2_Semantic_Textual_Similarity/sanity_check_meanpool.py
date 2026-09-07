@@ -2,7 +2,7 @@
 """
 CPU sanity check for masked_mean_pool. Run before submitting the training job:
 
-    python sts_analysis/sanity_check_meanpool.py --local_files_only
+    python analysis/2_Semantic_Textual_Similarity/sanity_check_meanpool.py --local_files_only
 
 Checks:
   (a) padded positions are ignored
@@ -10,13 +10,13 @@ Checks:
   (c) mean pooling differs from pooler_output on the same input
 """
 
-# Lives in sts_analysis/, but multitask_classifier.py / tokenizer.py stay at
+# Lives in analysis/2_Semantic_Textual_Similarity/, but multitask_classifier.py / tokenizer.py stay at
 # the repo root. Puts the root on sys.path regardless of the caller's cwd, so
 # running from the repo root (as shown above) resolves them.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 from types import SimpleNamespace

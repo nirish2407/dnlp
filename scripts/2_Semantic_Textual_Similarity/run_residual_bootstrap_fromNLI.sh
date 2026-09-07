@@ -35,7 +35,7 @@ cd ~/dnlp
 # pooling_geometry_analysis.py's CHECKPOINT_REGISTRY).
 #
 # Step 1 only dumps fromNLI's per-example dev predictions --
-# sts_results/residual_probe_preds_tunedC.npz already exists from the earlier
+# analysis/2_Semantic_Textual_Similarity/diag/residual_probe_preds_tunedC.npz already exists from the earlier
 # five-checkpoint run (run_residual_bootstrap_dump.sh), so it is not
 # regenerated here. --dump_predictions does not change the JSON outputs, only
 # adds the .npz needed for bootstrapping.
@@ -43,26 +43,26 @@ cd ~/dnlp
 # Step 2 runs the SAME paired-bootstrap machinery used for pretrained vs
 # tunedC, just with tunedC as the --baseline instead of pretrained, and
 # writes to its own --out/--plot_out so the earlier pretrained-vs-tunedC
-# sts_results/residual_bootstrap.json is untouched.
+# analysis/2_Semantic_Textual_Similarity/diag/residual_bootstrap.json is untouched.
 # ----------------------------------------------------------------------------
-python -u sts_analysis/residualized_probe_analysis.py \
+python -u analysis/2_Semantic_Textual_Similarity/residualized_probe_analysis.py \
     --checkpoints fromNLI \
     --use_gpu \
     --dump_predictions
 
 echo ""
 echo "=== paired bootstrap: fromNLI vs tunedC ==="
-python -u sts_analysis/residual_bootstrap.py \
+python -u analysis/2_Semantic_Textual_Similarity/residual_bootstrap.py \
     --tags tunedC fromNLI \
     --baseline tunedC \
     --metrics residual cos_lexical \
     --layer 12 \
     --pooling mean_no_special \
-    --out sts_results/residual_bootstrap_fromNLI_vs_tunedC.json \
-    --plot_out sts_results/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png
+    --out analysis/2_Semantic_Textual_Similarity/diag/residual_bootstrap_fromNLI_vs_tunedC.json \
+    --plot_out analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png
 
 echo ""
 echo "========================================"
 echo "Job finished: $(date)"
-cat sts_results/residual_bootstrap_fromNLI_vs_tunedC.json
+cat analysis/2_Semantic_Textual_Similarity/diag/residual_bootstrap_fromNLI_vs_tunedC.json
 echo "========================================"

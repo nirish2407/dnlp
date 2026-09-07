@@ -7,7 +7,7 @@ lexical_baseline_check.py has to go first since it writes the lexical floor
 everything else reads. Checkpoints are all existence-checked up front so a
 missing one fails immediately instead of halfway through.
 
-    python sts_analysis/run_all_analysis.py --checkpoints part1 meanpool tunedC --use_gpu
+    python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py --checkpoints part1 meanpool tunedC --use_gpu
 """
 
 import argparse
@@ -21,8 +21,8 @@ from pooling_geometry_analysis import CANONICAL_TAGS, CHECKPOINT_REGISTRY, CHECK
 # The five sub-scripts below are invoked by bare filename ("lexical_baseline_
 # check.py", etc). subprocess.run() resolves a bare filename relative to the
 # CALLER's cwd, not to this file's own location -- so if this script is ever
-# invoked from somewhere other than sts_analysis/ (e.g. from the repo root,
-# which is the sts_slurm_scripts/ convention), a bare filename would silently
+# invoked from somewhere other than analysis/2_Semantic_Textual_Similarity/ (e.g. from the repo root,
+# which is the scripts/2_Semantic_Textual_Similarity/ convention), a bare filename would silently
 # fail to find its sibling. Resolving against this file's own directory makes
 # the subprocess calls independent of the caller's cwd.
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -110,8 +110,8 @@ def get_args():
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
     parser.add_argument("--batch_size", type=int, default=32)
-    parser.add_argument("--output_dir", type=str, default="sts_results/")
-    parser.add_argument("--plot_dir", type=str, default="sts_results/plots/")
+    parser.add_argument("--output_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
+    parser.add_argument("--plot_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/plots/")
     parser.add_argument(
         "--residualize_against", type=str, default="content_word",
         choices=("content_word", "full_lexical"),

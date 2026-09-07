@@ -8,14 +8,14 @@ CLS-only on purpose -- the full layer x pooling x representation sweep is in
 pooling_geometry_analysis.py. Inference only, nothing trains here.
 """
 
-# Lives in sts_analysis/, but datasets.py / tokenizer.py etc. stay at the repo
+# Lives in analysis/2_Semantic_Textual_Similarity/, but datasets.py / tokenizer.py etc. stay at the repo
 # root. Puts the root on sys.path regardless of the caller's cwd, so
-# `python sts_analysis/layer_analysis.py` from the repo root (the convention
-# every sts_slurm_scripts/ job uses) resolves them.
+# `python analysis/2_Semantic_Textual_Similarity/layer_analysis.py` from the repo root (the convention
+# every scripts/2_Semantic_Textual_Similarity/ job uses) resolves them.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import csv
@@ -255,8 +255,8 @@ def get_args():
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
-    parser.add_argument("--output_dir", type=str, default="sts_results/")
-    parser.add_argument("--plot_dir", type=str, default="sts_results/plots/")
+    parser.add_argument("--output_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
+    parser.add_argument("--plot_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/plots/")
     return parser.parse_args()
 
 

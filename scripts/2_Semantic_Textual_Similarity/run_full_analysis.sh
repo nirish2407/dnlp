@@ -37,10 +37,10 @@ cd ~/dnlp
 #
 # --skip_existing: if this job gets killed on wall-time and you resubmit,
 # each script skips any checkpoint tag whose output JSON is already in
-# sts_results/ instead of recomputing it from scratch. Safe to always pass --
-# it has no effect on a clean run where sts_results/ is empty.
+# analysis/2_Semantic_Textual_Similarity/diag/ instead of recomputing it from scratch. Safe to always pass --
+# it has no effect on a clean run where analysis/2_Semantic_Textual_Similarity/diag/ is empty.
 # ----------------------------------------------------------------------------
-python -u sts_analysis/run_all_analysis.py \
+python -u analysis/2_Semantic_Textual_Similarity/run_all_analysis.py \
     --checkpoints random_init pretrained part1 meanpool tunedC \
     --use_gpu \
     --local_files_only \

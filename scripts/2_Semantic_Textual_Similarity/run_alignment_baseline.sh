@@ -47,7 +47,7 @@ cd ~/dnlp
 #
 # This run's tag is "finetuned" (neither --pretrained_only nor --random_init),
 # so attach_reference_numbers() pulls plain_probe_spearman / residual_probe_spearman
-# / lexical_floor_spearman from sts_results/residual_probe_finetuned.json -- which was
+# / lexical_floor_spearman from analysis/2_Semantic_Textual_Similarity/diag/residual_probe_finetuned.json -- which was
 # ALSO computed against this exact checkpoint, so those copied fields are now
 # correctly matched for the first time (no mismatch caveat needed here anymore).
 # ----------------------------------------------------------------------------
@@ -60,7 +60,7 @@ fi
 
 # Full rank, identity init (default) -- the primary result: how much does a
 # linear map improve raw cosine at layer 12 CLS for the REAL baseline model.
-python -u sts_analysis/linear_alignment_probe.py \
+python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
     --checkpoint "$CKPT" \
     --use_gpu \
     --layer 12 --pooling cls
@@ -70,7 +70,7 @@ python -u sts_analysis/linear_alignment_probe.py \
 for RANK in 64 128 256; do
     echo ""
     echo "=== rank $RANK (random init) ==="
-    python -u sts_analysis/linear_alignment_probe.py \
+    python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
         --checkpoint "$CKPT" \
         --use_gpu \
         --layer 12 --pooling cls \
@@ -81,7 +81,7 @@ done
 # entry at the SAME init method as the three above -- completes the fair sweep.
 echo ""
 echo "=== full rank (random init) -- completes the fair sweep ==="
-python -u sts_analysis/linear_alignment_probe.py \
+python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
     --checkpoint "$CKPT" \
     --use_gpu \
     --layer 12 --pooling cls \

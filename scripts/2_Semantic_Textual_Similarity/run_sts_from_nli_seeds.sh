@@ -108,5 +108,5 @@ SEED42_CKPT="models/finetune-${EPOCHS}-${LR}-sts-fromNLI-unfrozen-warmup_seed42.
 if [ "${SLURM_ARRAY_TASK_ID}" -eq 1 ] && [ -f "$BASE_CKPT" ] && [ -f "$SEED2026_CKPT" ] && [ -f "$SEED42_CKPT" ]; then
     echo ""
     echo "=== seed stability: fromNLI-unfrozen-warmup ==="
-    python -u sts_analysis/compare_seeds.py --checkpoints "$BASE_CKPT" "$SEED2026_CKPT" "$SEED42_CKPT" --use_gpu
+    python -u analysis/2_Semantic_Textual_Similarity/compare_seeds.py --checkpoints "$BASE_CKPT" "$SEED2026_CKPT" "$SEED42_CKPT" --use_gpu
 fi

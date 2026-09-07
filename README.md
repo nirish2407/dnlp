@@ -546,8 +546,8 @@ language inference data, then fine-tune that on STS-B:
 
 ```bash
 # stage 1: NLI pretraining on SNLI + MultiNLI (942,069 pairs)
-python sts_analysis/preprocess_nli.py
-python sts_analysis/nli_pretrain.py \
+python analysis/2_Semantic_Textual_Similarity/preprocess_nli.py
+python analysis/2_Semantic_Textual_Similarity/nli_pretrain.py \
     --nli_train data/nli-train.csv --nli_dev data/nli-dev.csv \
     --filepath models/nli-biencoder.pt \
     --batch_size 32 --lr 2e-5 --epochs 1 --use_gpu
@@ -566,13 +566,13 @@ python multitask_classifier.py \
 The whole analysis suite behind section 2.4 is one command:
 
 ```bash
-python sts_analysis/run_all_analysis.py --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
+python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
 ```
 
 That runs `lexical_baseline_check.py`, `pooling_geometry_analysis.py`,
 `residualized_probe_analysis.py`, `layer_analysis.py`, and
-`linear_alignment_probe.py` in sequence, writing into `sts_results/` and
-`sts_results/plots/`.
+`linear_alignment_probe.py` in sequence, writing into `analysis/2_Semantic_Textual_Similarity/diag/` and
+`analysis/2_Semantic_Textual_Similarity/plots/`.
 
 **Prediction files need regenerating before submission.** The files currently
 at `predictions/bert/sts-similarity-dev-output.csv` and the matching test file
@@ -658,7 +658,7 @@ values are crammed into a narrow band, small real differences get lost.
 Averaging over many varied word vectors spreads things out. One heavily shared
 special token cannot.
 
-![Pooling strategy by layer for tunedC](sts_results/plots/pooling_geometry_tunedC_heatmap.png)
+![Pooling strategy by layer for tunedC](analysis/2_Semantic_Textual_Similarity/plots/pooling_geometry_tunedC_heatmap.png)
 
 *Each cell is the Spearman correlation with human scores. The top row is
 `[CLS]`, the two middle rows are the two averaging strategies, the bottom row
@@ -713,7 +713,7 @@ manages is 0.625, on `tunedC` at layer 12 after mean-centering. A hand-written
 bag-of-words statistic beats every single layer of the baseline's readout, even
 after ten epochs of fine-tuning.
 
-![Layer-wise CLS performance across checkpoints](sts_results/plots/layer_analysis_comparison.png)
+![Layer-wise CLS performance across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/layer_analysis_comparison.png)
 
 *Spearman against gold, using `[CLS]` cosine, layer by layer. The flat blue
 line near 0.43 is a completely untrained network, included as a floor. Notice
@@ -795,7 +795,7 @@ not allowed to say "fine-tuning adds a small amount of extra understanding."
 The honest sentence is "at this sample size, we cannot detect that fine-tuning
 adds any."
 
-![Residual probe across checkpoints](sts_results/plots/residual_probe_comparison_mean_no_special.png)
+![Residual probe across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/residual_probe_comparison_mean_no_special.png)
 
 *Non-lexical signal by layer for all five conditions. The bottom line is the
 untrained floor and sits far below everything else, which is pretraining
@@ -803,7 +803,7 @@ showing up clearly. But the other four lines sit almost on top of each other
 at nearly every layer. That bunching is the finding: fine-tuning does not
 separate itself from the pretrained model it started from.*
 
-![Paired bootstrap confidence intervals](sts_results/plots/residual_bootstrap_ci.png)
+![Paired bootstrap confidence intervals](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci.png)
 
 *Left panel is the residual probe, right panel is how strongly each model's
 cosine tracks word overlap. In the left panel the error bars for pretrained,
@@ -897,7 +897,7 @@ same paired bootstrap gives `tunedC` minus `pretrained` as +0.055 with a 95%
 interval of [+0.026, +0.085], `part1` at +0.063 [+0.038, +0.088], and
 `meanpool` at +0.063 [+0.034, +0.092]. None of those come near zero.
 
-![Fine-tuning re-lexicalizes the upper layers](sts_results/plots/relexicalization.png)
+![Fine-tuning re-lexicalizes the upper layers](analysis/2_Semantic_Textual_Similarity/plots/relexicalization.png)
 
 *Two panels, same models, same pooling. On the left, how strongly each layer's
 cosine tracks word overlap. The dashed blue pretrained line slopes downward
@@ -1123,7 +1123,7 @@ The gap holds across the upper half of the network rather than appearing only
 at the readout layer. At layers 10, 11 and 12 the residual probe reads 0.433,
 0.466 and 0.463 for `fromNLI` against 0.395, 0.405 and 0.384 for `tunedC`.
 
-![Paired bootstrap, two-stage model against tunedC](sts_results/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png)
+![Paired bootstrap, two-stage model against tunedC](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png)
 
 *Left panel is non-lexical signal, right panel is reliance on word overlap,
 both at layer 12 with 10,000 paired resamples. On the left the two error bars

@@ -59,12 +59,12 @@ if [ ! -f "$BEST_CKPT" ]; then
     exit 1
 fi
 
-python -u sts_analysis/apply_centering.py \
+python -u analysis/2_Semantic_Textual_Similarity/apply_centering.py \
     --checkpoint "$BEST_CKPT" \
     --use_gpu \
     --sts_dev_out predictions/bert/sts-similarity-dev-output.csv \
     --sts_test_out predictions/bert/sts-similarity-test-output.csv \
-    --results_out sts_results/final_submitted_model.json
+    --results_out analysis/2_Semantic_Textual_Similarity/diag/final_submitted_model.json
 
 # Clear per-experiment STS prediction variants so prepare_submit.py cannot
 # bundle them. Deliberately AFTER generation: if the step above fails, the
@@ -91,5 +91,5 @@ wc -l predictions/bert/sts-similarity-dev-output.csv predictions/bert/sts-simila
 echo ""
 echo "========================================"
 echo "Job finished: $(date)"
-cat sts_results/final_submitted_model.json
+cat analysis/2_Semantic_Textual_Similarity/diag/final_submitted_model.json
 echo "========================================"

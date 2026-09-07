@@ -17,14 +17,14 @@ and init at once. Low rank + identity_init now warm-starts from a truncated
 identity instead of random.
 """
 
-# Lives in sts_analysis/, but tokenizer.py stays at the repo root. Puts the
+# Lives in analysis/2_Semantic_Textual_Similarity/, but tokenizer.py stays at the repo root. Puts the
 # root on sys.path regardless of the caller's cwd, so
-# `python sts_analysis/linear_alignment_probe.py` from the repo root (the
-# convention every sts_slurm_scripts/ job uses) resolves it.
+# `python analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py` from the repo root (the
+# convention every scripts/2_Semantic_Textual_Similarity/ job uses) resolves it.
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import argparse
 import copy
@@ -373,8 +373,8 @@ def get_args():
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument("--use_gpu", action="store_true")
     parser.add_argument("--local_files_only", action="store_true")
-    parser.add_argument("--output_dir", type=str, default="sts_results/")
-    parser.add_argument("--plot_dir", type=str, default="sts_results/plots/")
+    parser.add_argument("--output_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
+    parser.add_argument("--plot_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/plots/")
     parser.add_argument("--layer", type=int, default=12, help="1-indexed BERT layer to align.")
     parser.add_argument(
         "--pooling", type=str, default=None, choices=["cls", "mean", "mean_no_special", "max"],

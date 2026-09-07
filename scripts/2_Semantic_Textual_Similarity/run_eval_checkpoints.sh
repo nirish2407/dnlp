@@ -47,7 +47,7 @@ mkdir -p results
 # Also re-scores the two-stage seed replicate in the same pass, so both models
 # get a seed spread reported the same way.
 #
-# Output is teed to sts_results/ so the numbers are citable from the README rather
+# Output is teed to analysis/2_Semantic_Textual_Similarity/diag/ so the numbers are citable from the README rather
 # than living only in this log. compare_seeds.py prints and does not write a
 # file of its own.
 # ----------------------------------------------------------------------------
@@ -56,12 +56,12 @@ echo ""
 echo "########################################"
 echo "# tunedC seed replicates + layer-11 readout"
 echo "########################################"
-python -u sts_analysis/compare_seeds.py \
+python -u analysis/2_Semantic_Textual_Similarity/compare_seeds.py \
     --checkpoints models/finetune-6-1e-05-sts-tunedC.pt \
                   models/finetune-6-1e-05-sts-tunedC_seed2026.pt \
                   models/finetune-6-1e-05-sts-tunedC_seed42.pt \
                   models/finetune-6-1e-05-sts-tunedC_L11.pt \
-    --use_gpu 2>&1 | tee sts_results/compare_seeds_tunedC.txt
+    --use_gpu 2>&1 | tee analysis/2_Semantic_Textual_Similarity/diag/compare_seeds_tunedC.txt
 
 echo ""
 echo "########################################"
@@ -73,9 +73,9 @@ for s in 2026 42; do
     [ -f "$c" ] && FROMNLI_CKPTS+=("$c")
 done
 echo "found ${#FROMNLI_CKPTS[@]} two-stage checkpoint(s)"
-python -u sts_analysis/compare_seeds.py \
+python -u analysis/2_Semantic_Textual_Similarity/compare_seeds.py \
     --checkpoints "${FROMNLI_CKPTS[@]}" \
-    --use_gpu 2>&1 | tee sts_results/compare_seeds_fromNLI.txt
+    --use_gpu 2>&1 | tee analysis/2_Semantic_Textual_Similarity/diag/compare_seeds_fromNLI.txt
 
 echo ""
 echo "========================================"
