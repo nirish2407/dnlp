@@ -928,7 +928,7 @@ def finetune_paraphrase_generation(args):
         index=False
     )
 
-    print("\nSaved summary to predictions/bart/bart_experiment_summary.csv")
+    print("\nSaved summary to predictions/bart/bart_generation.csv")
 
 if __name__ == "__main__":
     args = get_args()
