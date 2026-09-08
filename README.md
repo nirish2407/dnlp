@@ -3357,11 +3357,7 @@ The ParaNMT plot shows the supervised training stage separately from the final E
    Wieting and Gimpel (2018)  
    https://aclanthology.org/P18-1042/
 
-4. **BLEU: A Method for Automatic Evaluation of Machine Translation**  
-   Papineni et al. (2002)  
-   https://aclanthology.org/P02-1040/
-
-5. **Self-Critical Sequence Training for Image Captioning**  
+4. **Self-Critical Sequence Training**  
    Rennie et al. (2017)  
    https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
 
