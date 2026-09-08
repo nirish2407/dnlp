@@ -2235,6 +2235,208 @@ Training was stopped after 10 epochs because the Dev MCC did not improve for 2 c
 
 # 5) BART Paraphrase Type Generation
 
+## 5.1) Task Description
+
+- **Sentence 1:** the original sentence
+- **Sentence 2:** its paraphrase
+
+The task is to generate a paraphrase of Sentence 1 as Sentence 2.
+
+The model must preserve the meaning of the original sentence while generating a different surface form.
+
+The project uses **BART-large** for paraphrase generation. The input is constructed from the original sentence together with the available segment location and paraphrase type information.
+
+The input format is:
+
+```text
+sentence1 <SEP> sentence1_segment_location <SEP> paraphrase_type_ids
+```
+
+## 5.2) Dataset
+
+The project uses the **Extended Paraphrase Typology Corpus (ETPC)** for paraphrase generation.
+
+The ETPC training data is split into **80% training** and **20% development** data.
+
+| Dataset | Samples |
+|---|---:|
+| Training | 2,184 |
+| Development | 546 |
+
+A separate **25,000-sample ParaNMT** dataset is also used as a training-data augmentation condition for the BART baseline.
+
+For the ParaNMT condition:
+
+| Dataset | Samples |
+|---|---:|
+| ETPC training | 2,184 |
+| ParaNMT | 25,000 |
+| Combined training | 27,184 |
+| ETPC development | 546 |
+
+The ETPC development set remains unchanged when ParaNMT is added.
+
+## 5.3) Baseline Implementation
+
+The baseline uses a pretrained **BART-large** model for supervised paraphrase generation.
+
+The model is fine-tuned on the ETPC training data using the target paraphrase (`sentence2`) as the supervised generation target.
+
+### 5.3.1) Baseline Model Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Pretrained model | facebook/bart-large |
+| Task | Paraphrase generation |
+| Optimizer | AdamW |
+| Learning rate | 1e-5 |
+| Batch size | 4 |
+| Number of epochs | 5 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Beam size | 5 |
+| Early stopping | True |
+| Dataset | ETPC |
+| Train/Development split | 80/20 |
+| Training samples | 2,184 |
+| Development samples | 546 |
+| Random seed | 11711 |
+
+### 5.3.2) Baseline Training and Generation
+
+The BART-large model is fine-tuned for **5 epochs** using supervised sequence-to-sequence learning with AdamW, a learning rate of **1e-5**, and a batch size of **4**.
+
+During generation, the trained model uses beam search with a maximum generation length of **50 tokens**, **5 beams**, and early stopping.
+
+The development set is evaluated after each training epoch using BLEU and Penalized BLEU.
+
+## 5.4) Evaluation
+
+The generation models are evaluated on the ETPC development set using **BLEU** and **Penalized BLEU**.
+
+- **BLEU:** measures the similarity between the generated paraphrase and the reference paraphrase.
+- **Penalized BLEU:** reduces the score when the generated sentence is too similar to the original input.
+
+The Penalized BLEU score is calculated as:
+
+```text
+Penalized BLEU = BLEU(reference) × (100 - BLEU(input)) / 52
+```
+
+## 5.5) Improvements
+
+Three major training improvements were implemented on top of the supervised BART baseline:
+
+1. **SCST + Penalized BLEU**
+2. **SCST + Quality-Guided Reward**
+3. **Two-Phase RL**
+
+In addition, **ParaNMT 25K** was used as a separate training-data augmentation experiment for the BART baseline.
+
+All methods use the same ETPC development set and the same BLEU and Penalized BLEU evaluation procedure.
+
+### 5.5.1) SCST + Penalized BLEU
+
+**Self-Critical Sequence Training (SCST)** is used to fine-tune the supervised BART model with a sequence-level reward.
+
+The reward is based on both reference similarity and source-copying:
+
+```text
+Penalized BLEU Reward = BLEU(prediction, target) × (1 - BLEU(prediction, source))
+```
+
+For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+
+Configuration:
+
+| Parameter | Configuration |
+|---|---|
+| Starting model | Supervised BART-large |
+| Training method | SCST |
+| Reward | Penalized BLEU |
+| Batch size | 4 |
+| RL learning rate | 5e-7 |
+| RL epochs | 2 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Sampling | Top-p sampling |
+| Top-p | 0.92 |
+| Temperature | 0.8 |
+| No-repeat n-gram size | 3 |
+| Greedy decoding | Beam search |
+| Number of beams | 5 |
+
+### 5.5.2) SCST + Quality-Guided Reward
+
+**Self-Critical Sequence Training (SCST)** is used with a quality-guided reward that combines reference similarity, semantic similarity, lexical variation, syntactic variation, and a source-copying penalty.
+
+The reward is calculated as:
+
+```text
+Quality Reward = 0.20 × reference score+ 0.45 × semantic similarity + 0.20 × lexical variation + 0.15 × syntactic variation - 0.40 × copy penalty
+```
+
+The copy penalty is calculated as:
+
+```text
+Copy Penalty = max(0, source BLEU - 0.15)
+```
+
+For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+
+Configuration:
+
+| Parameter | Configuration |
+|---|---|
+| Starting model | Supervised BART-large |
+| Training method | SCST |
+| Reward | Quality-Guided Reward |
+| Batch size | 4 |
+| RL learning rate | 5e-7 |
+| RL epochs | 2 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Sampling | Top-p sampling |
+| Top-p | 0.92 |
+| Temperature | 0.8 |
+| No-repeat n-gram size | 3 |
+| Greedy decoding | Beam search |
+| Number of beams | 5 |
+
+### 5.5.3) Two-Phase RL
+
+Two-Phase Reinforcement Learning applies two sequence-level reinforcement-learning objectives sequentially after supervised BART training.
+
+The training process is:
+
+```text
+Supervised BART
+      ↓
+Phase 1: SCST + Penalized BLEU
+      ↓
+Phase 2: SCST + Quality-Guided Reward
+```
+
+In the first phase, SCST is trained using the Penalized BLEU reward. The resulting model is then further fine-tuned in the second phase using the Quality-Guided reward.
+
+Configuration:
+
+| Parameter | Phase 1 | Phase 2 |
+|---|---|---|
+| Training method | SCST | SCST |
+| Reward | Penalized BLEU | Quality-Guided Reward |
+| RL learning rate | 5e-7 | 3e-7 |
+| RL epochs | 1 | 1 |
+| Batch size | 4 | 4 |
+| Maximum input length | 256 | 256 |
+| Maximum generation length | 50 | 50 |
+| Sampling | Top-p sampling | Top-p sampling |
+| Top-p | 0.92 | 0.92 |
+| Temperature | 0.8 | 0.8 |
+| No-repeat n-gram size | 3 | 3 |
+| Greedy decoding | Beam search | Beam search |
+| Number of beams | 5 | 5 |
+
 # 6) BONUS D.1: minBERT Paraphrase Type Detection
 
 ## 6.1) Task Description
