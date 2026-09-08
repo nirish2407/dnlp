@@ -1804,6 +1804,64 @@ The provided project pipeline can be executed with:
 ```bash
 python bart_detection.py
 ```
+### CLI Reference
+
+| Argument | Type | Default | Valid Values | Description |
+|---|---|---:|---|---|
+| `--seed` | int | 11711 | Any integer | Random seed used for reproducibility, including the train/dev split and Python, NumPy, and PyTorch random operations. |
+| `--use_gpu` | flag | False |  | Enables CUDA/GPU for model training and inference. If omitted, CPU is used. |
+| `--disable_tqdm` | flag | False |  | Disables tqdm progress bars during training, contrastive pretraining, and testing. |
+| `--epochs` | int | 10 | Positive integer | Maximum number of classification training epochs. Training may stop earlier due to early stopping. |
+| `--patience` | int | 2 | Non-negative integer | Number of consecutive epochs without improvement in development MCC before early stopping is triggered. |
+| `--learning_rate` | float | 1.5e-5 | Positive float | Learning rate used by the AdamW optimizer. |
+| `--weight_decay` | float | 0.01 | Non-negative float | Weight decay applied by AdamW for regularization. |
+| `--warmup_ratio` | float | 0.10 | Float | Fraction of total training steps used for learning-rate warmup. |
+| `--max_length` | int | 512 | Positive integer | Maximum token sequence length used when tokenizing sentence pairs. Longer sequences are truncated and shorter sequences are padded. |
+| `--batch_size` | int | 4 | Positive integer | Number of sentence pairs processed in each training or evaluation batch. |
+| `--dropout` | float | 0.2 | 0.0–1.0 | Dropout probability used in the classification head. |
+| `--classifier_hidden_size` | int | 1024 | Positive integer | Hidden-layer size of the additional classification layer between BART and the final 26-label output layer. |
+| `--pooling` | str | mean | cls, mean, max, eos | Pooling strategy used to convert BART token representations into a single representation for classification. |
+| `--loss` | str | BCE | BCE, ASL | Loss function used for multi-label classification. BCE uses BCEWithLogitsLoss; ASL uses Asymmetric Loss |
+| `--asl_gamma_pos` | float | 0.0 | Non-negative float | Positive-label focusing parameter for Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--asl_gamma_neg` | float | 4.0 | Non-negative float | Negative-label focusing parameter for Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--asl_clip` | float | 0.05 | Non-negative float | Probability clipping value applied to negative samples in Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--contrastive` | flag | False |  | Enables contrastive pretraining before the ETPC multi-label classification training stage. |
+
+### Pooling Strategies
+
+| Value | Description |
+|---|---|
+| `cls` | Uses the representation of the first token (token 0) for classification. |
+| `mean` | Uses masked mean pooling over all non-padding token representations. |
+| `max` | Uses masked maximum pooling over token representations. |
+| `eos` | Uses the representation of the last EOS token. |
+
+### Loss Functions
+
+| Value | Description |
+|---|---|
+| `BCE` | Uses BCEWithLogitsLoss with class-specific positive weights to handle the imbalance between positive and negative paraphrase labels. |
+| `ASL` | Uses the Asymmetric Loss, which applies different focusing parameters to positive and negative labels and supports probability clipping. |
+
+### Example Execution
+
+```bash
+python bart_detection.py \
+    --seed 11711 \
+    --use_gpu \
+    --epochs 10 \
+    --patience 2 \
+    --learning_rate 1.5e-5 \
+    --weight_decay 0.01 \
+    --warmup_ratio 0.10 \
+    --max_length 512 \
+    --batch_size 4 \
+    --dropout 0.2 \
+    --classifier_hidden_size 1024 \
+    --pooling mean \
+    --loss BCE \
+    --contrastive
+```
 
 ## 4.3) Baseline Implementation (Part 01)
 
@@ -1878,6 +1936,8 @@ The baseline was trained for five epochs on 2,184 training samples.
 |     4 |        0.1921 |            0.9414 |               0.9123 |
 |     5 |        0.1561 |            0.9589 |           **0.9132** |
 
+**Final development performance:** Dev Accuracy = **0.913**, Dev MCC = **0.193**.
+
 ## 4.4) Experiments (Part 02)
 
 ### 4.5.1) Early stopping + best-dev checkpoint
@@ -1897,6 +1957,8 @@ The baseline was trained for five epochs on 2,184 training samples.
 
 Training was stopped after **8 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 6**, which achieved a Dev MCC of **0.2069**.
 
+**Analysis / Conclusions Drawn:** Early stopping helped reduce overfitting by preventing unnecessary training once development performance stopped improving. Selecting the best development checkpoint ensured that the final model corresponded to its strongest observed generalization performance. Using development MCC as the checkpoint-selection criterion also aligned the model selection process with the main evaluation objective of the task. Overall, this approach provided a more robust and reliable training strategy than simply using the final training epoch. **This experiment changes were hence selected because it improved the model selection, reduced the risk of overfitting, and provided a more reliable training procedure.**
+
 ### 4.5.2) Learning-rate scheduler
 
 **Motivation:** The motivation for adding a learning-rate scheduler is to make BART fine-tuning more stable and effective. Instead of keeping the learning rate fixed, a warm-up gradually increases it at the start, while linear decay reduces it as training progresses. This can help prevent unstable updates, improve convergence, and potentially lead to better validation performance.
@@ -1913,6 +1975,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 8 | 0.1063 | 0.9778 | 0.6595 | 0.9112 | 0.2034 | New best |
 | 9 | 0.0929 | 0.9818 | 0.6912 | 0.9115 | **0.2168** | **New best** |
 | 10 | 0.0844 | 0.9838 | 0.6941 | 0.9093 | 0.1879 | No improvement (1/2) |
+
+**Analysis / Conclusions Drawn:** The learning-rate scheduler provided a more stable and gradual fine-tuning process by combining warm-up with linear learning-rate decay. The model continued to improve its development performance over a longer training period, indicating better convergence and more effective parameter updates. The scheduler also helped maintain a better balance between training and generalization as training progressed. Overall, this approach provided a more controlled optimization process and improved validation performance. **This experiment changes were selected because it improved convergence, supported more stable BART fine-tuning, and produced better development-set performance.**
 
 ### 4.5.3) Stratified / iterative multi-label train-dev split
 
@@ -1931,6 +1995,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
 | 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
 
+**Analysis / Conclusions Drawn:** The iterative multi-label stratified split provided a more representative and reliable train-dev partition by preserving the distribution of paraphrase types across both sets. This resulted in a more balanced development evaluation and allowed the model's generalization performance to be assessed more consistently. The approach also supported stronger development MCC during training, indicating that the model benefited from a better-aligned training and validation distribution. **This experiment's changes were therefore selected because they provided a more reliable evaluation setup, preserved multi-label distributions more effectively, and improved the model's development performance.**
+
 ### 4.5.4) Dropout regularization + gradient clipping
 
 **Motivation:** In baseline, the classification head directly passes the BART sentence-pair representation to the final linear classifier, which may allow the model to rely too heavily on specific features and potentially overfit the training data. To improve generalization, dropout is added to the BART representation before the classification layer. In addition, gradient clipping is applied after backpropagation and before the optimizer update. This limits excessively large gradients and helps make fine-tuning more stable, particularly when updating a large pretrained Transformer model.
@@ -1948,6 +2014,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.1052 | 0.9729 | 0.6567 | 0.9114 | 0.2168 | No improvement (1/2) |
 | 10 | 0.0977 | 0.9768 | 0.6762 | 0.9139 | 0.2162 | No improvement (2/2) |
 
+**Analysis / Conclusions Drawn:** Dropout regularization and gradient clipping provided a more stable and controlled fine-tuning process. Dropout helped reduce the risk of overfitting by encouraging the classification head to learn more robust representations, while gradient clipping helped prevent excessively large parameter updates during training. Together, these changes supported smoother optimization and improved the model's ability to generalize beyond the training data. **This experiment was selected because it improved training stability, strengthened regularization, and supported better generalization performance.**
+
 ### 4.5.5) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
@@ -1964,6 +2032,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 8 | 0.1291 | 0.9668 | 0.6073 | 0.9118 | 0.2205 | New best |
 | 9 | 0.1155 | 0.9699 | 0.6190 | 0.9148 | **0.2267** | **New best** |
 | 10 | 0.1082 | 0.9723 | 0.6174 | 0.9148 | 0.2241 | No improvement (1/2) |
+
+**Analysis / Conclusions Drawn:** Replacing the separate Sigmoid activation and BCELoss with BCEWithLogitsLoss provided a more numerically stable and appropriate optimization setup for the multi-label classification task. The combined formulation simplified the training pipeline and supported consistent learning throughout fine-tuning. The model also demonstrated strong development performance, indicating that the revised loss formulation worked effectively with the BART architecture. **This experiment changes were selected because it improved numerical stability, simplified the loss computation, and provided a more suitable optimization approach for multi-label classification.**
 
 ### 4.5.6) Class-weighted BCE
 
@@ -1984,6 +2054,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
 | 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
+**Analysis / Conclusions Drawn:** Class-weighted BCE provided a more balanced learning objective by giving greater importance to underrepresented positive paraphrase types. The use of square-rooted class weights helped retain the benefits of imbalance handling while keeping the weighting effect moderate and stable. The approach encouraged the model to learn minority classes more effectively and improved its ability to capture diverse paraphrase types. **This experiment was selected because it addressed class imbalance, improved attention to underrepresented classes, and supported stronger multi-label classification performance.**
+
 ### 4.5.7) Class-specific MCC-optimized prediction thresholds
 
 **Motivation:** In the baseline, a fixed threshold of 0.5 is used for all 26 paraphrase types when converting the model's predicted probabilities into binary labels. However, the paraphrase types are imbalanced and different classes may produce probability distributions with different characteristics. A threshold of 0.5 may therefore be too high for some rare classes or too low for others. To address this, one prediction threshold is optimized independently for each of the 26 classes. The threshold search is based on the Matthews Correlation Coefficient (MCC), which is the main evaluation metric and is more suitable than accuracy for the imbalanced multi-label classification problem.
@@ -2002,6 +2074,8 @@ After each training epoch, the model predicts probabilities for the complete tra
 | 8 | 0.1967 | 0.9573 | 0.7967 | 0.9049 | **0.2157** | **New best** |
 | 9 | 0.1762 | 0.9641 | 0.8216 | 0.9036 | 0.2081 | No improvement (1/2) |
 | 10 | 0.1634 | 0.9662 | 0.8300 | 0.9069 | 0.2130 | No improvement (2/2) |
+
+**Analysis / Conclusions Drawn:** Class-specific MCC-optimized thresholds provided a more flexible prediction strategy by allowing each paraphrase type to use a threshold suited to its probability distribution. Optimizing the thresholds directly for MCC aligned the prediction process more closely with the main evaluation metric and helped address the effects of class imbalance. The approach improved the model's ability to identify positive instances across different paraphrase types while providing a more suitable alternative to a single fixed threshold. **This experiment was selected because it aligned prediction decisions with the evaluation metric, handled differences between paraphrase types, and improved multi-label prediction effectiveness.**
 
 ### 4.5.8) Replace CLS (Token-0) pooling with Mean / Max / EOS pooling
 
@@ -2047,6 +2121,8 @@ The best model was restored from **Epoch 9**, which achieved the highest Dev MCC
 
 Among the four pooling strategies tested, **Mean pooling achieved the highest Dev MCC (0.2354)**.
 
+**Analysis / Conclusions Drawn:** Mean pooling provided a more comprehensive sentence-pair representation by aggregating contextualized information across all non-padding tokens rather than relying on a single token representation. This allowed the classifier to make use of information distributed throughout the complete input and resulted in stronger and more consistent development performance. Compared with the other pooling strategies, mean pooling provided the most effective representation for the multi-label paraphrase classification task. **This setting was selected because mean pooling captured broader contextual information, improved the quality of the sentence-pair representation, and provided the strongest development performance among the evaluated pooling strategies.**
+
 #### 4.5.8.2) Max pooling
 
 **Motivation:** Max pooling selects the maximum activation for each hidden dimension across all non-padding tokens. This allows the classifier to retain the strongest feature activation found anywhere in the sentence pair. Unlike mean pooling, which combines information from all tokens, max pooling emphasizes the most prominent features. This experiment evaluates whether these strongest token-level activations provide a useful representation for paraphrase-type classification.
@@ -2069,6 +2145,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 **Final development performance:** Accuracy = **0.900**, MCC = **0.182**.
 
 Max pooling performed worse than both CLS and mean pooling, reaching a best Dev MCC of **0.1824**. This suggests that max pooling may produce a representation that is less suitable for generalization in this task.
+
+**Analysis / Conclusions Drawn:** Max pooling did not provide a suitable representation for the paraphrase classification task. By retaining only the strongest activation from each hidden dimension, it may have discarded useful contextual information distributed across the sentence pair. The resulting representation was less effective for generalization compared with the other evaluated pooling strategies. **This setting was hence not selected because max pooling provided weaker development performance and was less effective at capturing the overall contextual information required for the task.**
 
 #### 4.5.8.3) EOS pooling
 
@@ -2093,6 +2171,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 
 EOS pooling performed better than max pooling but did not reach the performance of CLS or mean pooling. Its best Dev MCC was **0.2083**, compared with **0.2157** for CLS and **0.2354** for mean pooling.
 
+**Analysis / Conclusions Drawn:** EOS pooling provided a reasonable BART-specific sentence-pair representation by using the final EOS token, but it was less effective than the other evaluated pooling strategies. Although it captured useful contextual information, relying on a single EOS representation appeared to be less effective than aggregating information across the complete input. **This experiment was not selected because EOS pooling provided weaker development performance than the preferred mean pooling approach and was less effective at representing the full sentence-pair context.**
+
 #### 4.5.8.4) Comparison of pooling strategies
 
 The four pooling strategies were evaluated under the same general training setup, including dropout, gradient clipping, BCEWithLogitsLoss, class weighting, multi-label stratified train/dev splitting, learning-rate scheduling, early stopping, and class-specific MCC-optimized thresholds.
@@ -2106,9 +2186,7 @@ The four pooling strategies were evaluated under the same general training setup
 
 The results show that **Mean pooling performed best**, achieving a Dev MCC of **0.2354**. CLS pooling achieved the second-best result with **0.2157**, followed by EOS pooling with **0.2083**. Max pooling produced the lowest Dev MCC at **0.1824**.
 
-Overall, the experiments indicate that **Mean pooling provides the most effective sentence-pair representation for the current BART configuration and dataset**. It achieved the highest development accuracy and MCC among the four pooling strategies tested.
-
-Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
+**Analysis / Conclusions Drawn:** Overall, the experiments indicate that **Mean pooling provides the most effective sentence-pair representation for the current BART configuration and dataset**. It achieved the highest development accuracy and MCC among the four pooling strategies tested. Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
 
 ### 4.5.9) Contrastive Learning pretraining
 
@@ -2152,6 +2230,8 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 
 **Final development performance:** Accuracy = **0.907**, MCC = **0.214**.
 
+**Analysis / Conclusions Drawn:** Contrastive pretraining helped the BART encoder learn meaningful semantic representations from the paraphrase pairs before downstream classification. The learned representations supported effective fine-tuning and showed consistent learning during the classification stage. However, the overall classification performance did not provide a sufficient advantage over the previously selected approach. Therefore, this experiment was **not selected** for the final model. Nevertheless, the contrastive learning functionality was retained in the model and can be enabled as an optional training configuration using the `--contrastive` parameter for further experimentation.
+
 ### 4.5.10) Deeper classification head
 
 **Motivation:** In the baseline, the BART sentence-pair representation is passed directly to a single linear classification layer. A deeper classification head adds additional nonlinear layers between the BART representation and the final multi-label prediction layer. This gives the classifier greater capacity to learn more complex relationships in the sentence-pair representation and may help distinguish between paraphrase types that are difficult to separate using a single linear transformation.
@@ -2171,6 +2251,8 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2519**.
 
 **Final development performance:** Dev Accuracy = **0.907**, Dev MCC = **0.252**.
+
+**Analysis / Conclusions Drawn:** The deeper classification head helped the model learn more complex relationships in the sentence-pair representations and improved its ability to distinguish between different paraphrase types. The additional nonlinear layers provided greater classification capacity and led to stronger development-set performance. Overall, this modification improved the effectiveness of the classification stage and provided a clear performance benefit. Therefore, this experiment was **selected** for the final model.
 
 ### 4.5.11) Additional Linguistic Features
 
@@ -2204,6 +2286,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 
 **Final development performance:** Dev Accuracy = **0.906**, Dev MCC = **0.222**.
 
+**Analysis / Conclusions Drawn:** The additional linguistic features provided useful complementary information alongside the BART representations and helped the model learn the paraphrase classification task. However, the handcrafted linguistic features did not provide a sufficient performance advantage compared with the selected model configuration. The added features also increased the complexity of the classification setup without producing a strong enough improvement in generalization. Therefore, this experiment was **not selected** for the final model.
+
 ### 4.5.12) Asymmetric Loss
 
 **Motivation:** In the previous configuration, `BCEWithLogitsLoss` with class-specific positive weights was used for the highly imbalanced multi-label classification task. Since each example contains only a subset of the 26 paraphrase types, the large number of negative labels can dominate the training signal. Asymmetric Loss (ASL) is introduced to reduce the influence of easy negative examples while retaining the contribution of positive labels. The loss uses asymmetric focusing with `gamma_pos=0.0` and `gamma_neg=4.0`, together with probability clipping of `0.05` for negative labels. Unlike the BCE configuration, the previously calculated `pos_weight` values are not applied when ASL is used.
@@ -2224,6 +2308,86 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 Training was stopped after 10 epochs because the Dev MCC did not improve for 2 consecutive epochs. The best model was restored from **Epoch 8**, which achieved a **Dev MCC of 0.2202**.
 
 **Final development performance:** Dev Accuracy = **0.902**, Dev MCC = **0.220**.
+
+**Analysis / Conclusions Drawn:** Asymmetric Loss helped reduce the influence of easy negative labels and provided a suitable alternative loss function for the imbalanced multi-label classification task. However, it did not provide a sufficient improvement in development-set performance compared with the selected loss configuration. Therefore, Asymmetric Loss was **not selected as the default loss function** for the final model. Nevertheless, the implementation was retained in the model and remained available as an optional configuration through the `--loss ACL` parameter for further experimentation and use when required.
+
+### 4.5.13) Hyperparameter Search / Hyperparameter Optimization
+
+**Motivation:** Hyperparameter optimization is performed to systematically identify an effective training configuration for the multi-label paraphrase classification task. The performance of a neural classification model is strongly influenced by optimization, regularization, batch size, and classifier capacity. Manually selecting these parameters can therefore lead to suboptimal configurations. To address this, **Optuna** is used to automate the hyperparameter search and efficiently evaluate different combinations of training parameters.
+
+The Optuna study explores a set of hyperparameters that are expected to have a substantial impact on model convergence and generalization. The parameters considered during the search are `batch_size`, `classifier_hidden_size`, `dropout`, `learning_rate`, `warmup_ratio`, and `weight_decay`. For each trial, Optuna samples a combination of these parameters from the predefined search space. The model is then trained using the sampled configuration and evaluated on the development set.
+
+The `batch_size` is optimized because it affects both the stability of gradient estimation and the stochasticity of the optimization process. Smaller batches generally introduce more variation into gradient updates, which can sometimes improve generalization, whereas larger batches provide more stable gradient estimates. The experiments consider batch sizes of 4, 8, and 16 to determine which setting is most suitable for the task.
+
+The `classifier_hidden_size` controls the dimensionality of the representation passed to the classification layer. A larger hidden representation provides greater model capacity but also introduces additional parameters and may increase the risk of overfitting. Conversely, a smaller hidden representation reduces the number of parameters but may limit the ability of the classifier to capture complex relationships between the learned representations and the paraphrase labels. The search therefore considers multiple hidden-layer sizes to identify an appropriate balance between capacity and generalization.
+
+The `dropout` parameter is included as a regularization mechanism. Dropout randomly deactivates a proportion of hidden units during training, which can reduce the model's dependence on individual features and help prevent overfitting. Different dropout rates are evaluated by Optuna to determine the level of regularization that provides the best development-set performance.
+
+The `learning_rate` is one of the key optimization parameters explored during the search. It determines the magnitude of the updates applied to the model parameters during training. A learning rate that is too high can lead to unstable optimization or prevent convergence, whereas a learning rate that is too low can result in slow convergence or insufficient adaptation of the pretrained model. The search therefore evaluates learning rates over a range of values to identify an appropriate optimization rate.
+
+The `warmup_ratio` controls the proportion of the training schedule dedicated to learning-rate warm-up. During this period, the learning rate is gradually increased before reaching the target learning rate. Warm-up is particularly useful when fine-tuning pretrained transformer-based models because it can reduce unstable parameter updates at the beginning of training. Optuna evaluates different warm-up ratios to determine an appropriate schedule for the model.
+
+The `weight_decay` parameter provides additional regularization during optimization. Weight decay discourages excessively large parameter values and can improve the model's ability to generalize to unseen data. However, an excessively large weight-decay value can also restrict the model's ability to learn useful representations. The hyperparameter search therefore evaluates different values to determine an appropriate regularization strength.
+
+The remaining training parameters are fixed across the experiments to ensure consistency between trials. The fixed configuration uses `epochs=20`, `patience=5`, `loss=BCE`, `pooling=mean`, `max_length=512`, and `seed=11711`. Keeping these parameters constant allows the comparison between trials to focus primarily on the hyperparameters being optimized by Optuna.
+
+A maximum of 20 training epochs is used for each trial. Early stopping is enabled with patience=5, allowing training to terminate when the development performance does not improve for five consecutive epochs. This prevents unnecessary computation and reduces the possibility of overfitting during individual trials.
+
+The primary optimization objective is **Matthews Correlation Coefficient (MCC)** on the development set. MCC is particularly suitable for this task because the paraphrase labels are imbalanced. In an imbalanced classification setting, accuracy can provide an overly optimistic assessment if the model performs well on frequent labels while performing poorly on less frequent labels. MCC considers true positives, true negatives, false positives, and false negatives, providing a more balanced measure of classification performance.
+
+| batch_size | classifier_hidden_size | dropout | learning_rate | warmup_ratio | weight_decay | epochs | patience | loss | pooling | max_length | seed | dev_accuracy | MCC |
+|---:|---:|---:|---:|---:|---|---:|---:|---|---|---:|---:|---:|---:|
+| 8 | 1536 | 0.494654 | 1.317715e-05 | 0.178982 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.781 | 0.089 |
+| 8 | 1024 | 0.111220 | 5.852084e-06 | 0.058679 | 0.037230 | 20 | 5 | BCE | mean | 512 | 11711 | 0.893 | 0.173 |
+| 8 | 768 | 0.064657 | 1.418536e-05 | 0.061089 | 0.004602 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.220 |
+| 16 | 512 | 0.273890 | 8.901299e-06 | 0.014149 | 0.028488 | 20 | 5 | BCE | mean | 512 | 11711 | 0.886 | 0.160 |
+| 8 | 1536 | 0.372050 | 2.224357e-05 | 0.147302 | 0.000107 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.250 |
+| 8 | 1024 | 0.481551 | 6.276603e-06 | 0.161077 | 0.028722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.866 | 0.175 |
+| 8 | 1024 | 0.435266 | 1.631658e-05 | 0.034897 | 0.001645 | 20 | 5 | BCE | mean | 512 | 11711 | 0.898 | 0.209 |
+| 8 | 1024 | 0.164981 | 1.768334e-05 | 0.161695 | 0.003604 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.236 |
+| 16 | 1536 | 0.190527 | 2.368967e-05 | 0.103293 | 0.008084 | 20 | 5 | BCE | mean | 512 | 11711 | 0.902 | 0.208 |
+| 4 | 768 | 0.488029 | 5.652693e-06 | 0.160385 | 0.002314 | 20 | 5 | BCE | mean | 512 | 11711 | 0.887 | 0.164 |
+| 4 | 1536 | 0.354541 | 2.679840e-05 | 0.111458 | 0.000106 | 20 | 5 | BCE | mean | 512 | 11711 | 0.679 | 0.097 |
+| 8 | 512 | 0.247602 | 2.006244e-05 | 0.199928 | 0.000113 | 20 | 5 | BCE | mean | 512 | 11711 | 0.904 | 0.209 |
+| 8 | 512 | 0.496436 | 3.474043e-05 | 0.027174 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.240 |
+| **4** | **1024** | **0.331511** | **2.425178e-05** | **0.027209** | **0.025799** | **20** | **5** | **BCE** | **mean** | **512** | **11711** | **0.911** | **0.286** |
+| 8 | 1024 | 0.288019 | 5.183143e-05 | 0.009656 | 0.000722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.763 | 0.053 |
+| 8 | 512 | 0.387415 | 1.077882e-05 | 0.061089 | 0.003459 | 20 | 5 | BCE | mean | 512 | 11711 | 0.900 | 0.188 |
+| 4 | 1024 | 0.472845 | 3.954045e-05 | 0.104059 | 0.000739 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.265 |
+| 4 | 1024 | 0.247422 | 1.176919e-05 | 0.002036 | 0.000142 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.249 |
+| 4 | 512 | 0.370376 | 2.788464e-05 | 0.161000 | 0.000141 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
+| 4 | 1024 | 0.221420 | 8.143198e-05 | 0.149543 | 0.038754 | 20 | 5 | BCE | mean | 512 | 11711 | 0.806 | 0.080 |
+| 8 | 1024 | 0.398031 | 8.351687e-05 | 0.148629 | 0.007927 | 20 | 5 | BCE | mean | 512 | 11711 | 0.809 | 0.135 |
+| 4 | 512 | 0.337306 | 1.805448e-05 | 0.140999 | 0.000296 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
+| 4 | 1024 | 0.309730 | 1.969837e-05 | 0.189544 | 0.021092 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.253 |
+| 4 | 1024 | 0.472706 | 4.381972e-05 | 0.087428 | 0.008453 | 20 | 5 | BCE | mean | 512 | 11711 | 0.901 | 0.216 |
+| 4 | 1024 | 0.396436 | 6.034488e-05 | 0.203118 | 0.000197 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.261 |
+| 4 | 1024 | 0.215423 | 3.009342e-04 | 0.228705 | 0.004839 | 20 | 5 | BCE | mean | 512 | 11711 | 0.668 | 0.079 |
+| 4 | 1024 | 0.269774 | 4.018507e-04 | 0.123686 | 0.000026 | 20 | 5 | BCE | mean | 512 | 11711 | 0.678 | 0.057 |
+| 8 | 1024 | 0.366780 | 1.930910e-05 | 0.059656 | 0.002355 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.232 |
+| 4 | 1024 | 0.287415 | 5.809149e-06 | 0.152854 | 0.000514 | 20 | 5 | BCE | mean | 512 | 11711 | 0.875 | 0.176 |
+| 4 | 1024 | 0.279112 | 2.990833e-05 | 0.114379 | 0.006662 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.249 |
+| 4 | 1024 | 0.275311 | 1.157966e-04 | 0.059954 | 0.000364 | 20 | 5 | BCE | mean | 512 | 11711 | 0.537 | 0.026 |
+| 4 | 1024 | 0.349913 | 1.035423e-05 | 0.052036 | 0.000407 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
+| 8 | 1024 | 0.270376 | 3.887767e-05 | 0.197302 | 0.000015 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
+| 8 | 1024 | 0.373238 | 3.944234e-05 | 0.241801 | 0.000024 | 20 | 5 | BCE | mean | 512 | 11711 | 0.903 | 0.248 |
+| 8 | 1024 | 0.106201 | 1.124240e-04 | 0.190065 | 0.000090 | 20 | 5 | BCE | mean | 512 | 11711 | 0.769 | 0.119 |
+| 4 | 1024 | 0.399107 | 6.851626e-06 | 0.097271 | 0.000326 | 20 | 5 | BCE | mean | 512 | 11711 | 0.890 | 0.185 |
+
+The best-performing configuration achieves an **MCC of 0.286** with a **development accuracy of 0.911**. The selected configuration uses:
+
+- `batch_size = 4`
+- `classifier_hidden_size = 1024`
+- `dropout = 0.331511`
+- `learning_rate = 2.425178e-05`
+- `warmup_ratio = 0.027209`
+- `weight_decay = 0.025799`
+- `epochs = 20`
+- `patience = 5`
+- `loss = BCE`
+- `pooling = mean`
+- `max_length = 512`
+- `seed = 11711`
 
 ## 4.5) Methodology (Improvements Part 02)
 
@@ -2441,9 +2605,146 @@ Configuration:
 
 ## 6.1) Task Description
 
+The task is formulated as a **26-label multi-label classification problem**, for more details, please refer to [Section 4.1: Task Description](#41-task-description).
+
 ## 6.2) Training and Execution
 
 ## 6.3) Baseline Implementation (Part 01)
+
+A minBERT-based baseline was implemented for **paraphrase type detection** on the ETPC dataset. The model uses `bert-base-uncased` to independently encode the two input sentences. The resulting pooled BERT representations are combined using both the original embeddings and pairwise interaction features before being passed to a feed-forward classification head.
+
+### 6.3.1) Baseline Model Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Pretrained model | `bert-base-uncased` |
+| Architecture | minBERT + feed-forward classification head |
+| Task | Multi-label paraphrase type classification |
+| Number of labels | 26 |
+| BERT hidden size | 768 |
+| Sentence representation | BERT `pooler_output` |
+| Pair representation | `[h1, h2, \|h1-h2\|, h1*h2]` |
+| Pair representation size | 3072 |
+| Classifier hidden size | 1024 |
+| Activation | ReLU |
+| Classification output | 26 logits |
+| Dropout | 0.3 |
+| Loss function | `BCEWithLogitsLoss` |
+| Optimizer | AdamW |
+| Batch size | 64 |
+| Number of epochs | 10 |
+| Learning rate | `1e-5` for fine-tuning |
+| Random seed | 11711 |
+| Dataset | ETPC |
+| Training split | `etpc-paraphrase-minBert-split-train.csv` |
+| Development split | `etpc-paraphrase-minBert-split-dev.csv` |
+
+The five unused ETPC label IDs (`12, 19, 20, 23, 27`) are removed, leaving 26 active paraphrase types. The remaining labels are mapped to a 26-dimensional multi-hot representation for training.
+
+### 6.3.2) Baseline Model Architecture
+
+For each sentence pair, the two sentences are encoded independently with BERT:
+
+- Sentence 1 → pooled representation `h1 ∈ R^768`
+- Sentence 2 → pooled representation `h2 ∈ R^768`
+
+To capture both the individual sentence information and their interactions, we construct the following pair representation:
+
+`x = [h1, h2, |h1 - h2|, h1 * h2]`
+
+Each representation has 768 dimensions. Therefore, the concatenated pair representation has:
+
+`4 × 768 = 3072 dimensions`
+
+The resulting representation is passed through the following classification network:
+
+```text
+BERT sentence 1 → h1 ─────────────────┐
+                                      │
+BERT sentence 2 → h2 ─────────────────┤
+                                      │
+             |h1 - h2| ───────────────┤
+                                      │
+             h1 * h2 ─────────────────┘
+                                      ↓
+                              Concatenation
+                                      ↓
+                                Dropout (0.3)
+                                      ↓
+                              Linear 3072 → 1024
+                                      ↓
+                                   ReLU
+                                      ↓
+                                Dropout (0.3)
+                                      ↓
+                              Linear 1024 → 26
+                                      ↓
+                              26 paraphrase
+                                 type logits
+```
+
+The implemented classifier consists of a `3072 → 1024` linear layer with ReLU and dropout, followed by a `1024 → 26` output layer.
+
+### 6.3.3) Baseline Training Procedure
+
+The model is trained using the following procedure:
+
+1. Load a batch of ETPC sentence pairs.
+2. Convert the original ETPC labels into 26-dimensional multi-hot vectors.
+3. Encode both sentences independently using minBERT.
+4. Extract the BERT `pooler_output` representation for each sentence.
+5. Construct the pair representation using [h1, h2, |h1 - h2|, h1 * h2].
+6. Apply dropout and pass the representation through the classification head.
+7. Produce 26 unnormalized logits.
+8. Compute `BCEWithLogitsLoss` against the multi-hot target vector.
+9. Backpropagate the loss and update the model using AdamW.
+10. Repeat for 10 epochs.
+
+The ETPC training DataLoader uses shuffling, while the development DataLoader does not shuffle the examples.
+
+For each epoch, the implementation evaluates the model on both the training and development sets. The model checkpoint is saved whenever the development performance improves over the previous best score.
+
+### 6.3.4) Baseline Prediction Procedure
+
+During prediction, the trained model is loaded from the best development checkpoint and placed on the selected device.
+
+For every sentence pair:
+
+1. Encode both sentences with minBERT.
+2. Construct the 3072-dimensional pair representation.
+3. Generate 26 output logits.
+4. Convert the logits to predictions during evaluation using the corresponding multi-label evaluation procedure.
+
+The trained checkpoint contains the model parameters, optimizer state, model configuration, arguments, and random-number-generator states, allowing the experiment to be reproduced from the saved checkpoint.
+
+#### 6.3.5) Baseline Results
+
+The minBERT paraphrase type detection model was fine-tuned for 10 epochs using a learning rate of \(1\times10^{-4}\), batch size 64, and the AdamW optimizer. The model was evaluated on the training and development sets after every epoch. The development accuracy was used to select the best model checkpoint.
+
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+|---:|---:|---:|---:|
+| 1 | 0.333 | 0.068 | 0.040 |
+| 2 | 0.276 | 0.068 | 0.040 |
+| 3 | 0.273 | 0.068 | 0.040 |
+| 4 | 0.272 | 0.068 | 0.040 |
+| 5 | 0.262 | 0.074 | 0.053 |
+| 6 | 0.257 | 0.078 | 0.053 |
+| 7 | 0.248 | 0.083 | 0.044 |
+| 8 | 0.238 | 0.090 | 0.062 |
+| 9 | 0.230 | 0.099 | 0.067 |
+| **10** | **0.219** | **0.132** | **0.073** |
+
+The model showed a steady reduction in training loss throughout training, decreasing from **0.333** in the first epoch to **0.219** in the final epoch. Training accuracy also increased gradually from **0.068** to **0.132**.
+
+Development accuracy remained at 0.040 during the first four epochs before improving from epoch 5 onward. The best development accuracy of **0.073** was achieved at **epoch 10**, which was therefore selected as the best checkpoint.
+
+| Metric | Best Result | Epoch |
+|---|---:|---:|
+| Training Loss | 0.219 | 10 |
+| Training Accuracy | 0.132 | 10 |
+| Development Accuracy | **0.073** | **10** |
+
+The relatively low development accuracy indicates that the baseline has substantial room for improvement. Although the training loss decreases consistently and training accuracy improves, the model's development performance remains low. This provides a useful baseline for evaluating subsequent improvements to the paraphrase type detection architecture, training procedure, loss function, or data handling.
 
 ## 6.4) Experiments (Part 02)
 
