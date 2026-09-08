@@ -521,7 +521,7 @@ def sentence_bleu_score(prediction, reference):
 
 
 # ------------------------------------------------------------
-# 1. SCST + Penalized BLEU Reward
+# Reward Function
 # ------------------------------------------------------------
 
 def penalized_bleu_reward(source, prediction, target):
@@ -530,10 +530,6 @@ def penalized_bleu_reward(source, prediction, target):
 
     return target_score * (1.0 - source_score)
 
-
-# ------------------------------------------------------------
-# 2. Quality-Guided Reward
-# ------------------------------------------------------------
 
 def quality_guided_reward(source, prediction, target):
     reference_score = sentence_bleu_score(prediction, target)
@@ -544,16 +540,9 @@ def quality_guided_reward(source, prediction, target):
 
     copy_penalty = max(0.0, source_score - 0.15)
 
-    return (
-        0.20 * reference_score
-        + 0.45 * semantic_score
-        + 0.20 * lexical_score
-        + 0.15 * syntactic_score
-        - 0.40 * copy_penalty
-    )
-
+    return 0.20 * reference_score + 0.45 * semantic_score + 0.20 * lexical_score + 0.15 * syntactic_score - 0.40 * copy_penalty
 # ------------------------------------------------------------
-# 5. STSC + Weighted Quality
+# Reward Selection
 # ------------------------------------------------------------
 
 def reward_function(source, prediction, target, method):
@@ -566,7 +555,7 @@ def reward_function(source, prediction, target, method):
     raise ValueError(f"Unknown reward method: {method}")
 
 # ------------------------------------------------------------
-# SCST training
+# SCST Training
 # ------------------------------------------------------------
 
 def sequence_log_probability(model, input_ids, attention_mask, generated_ids, tokenizer):
@@ -714,42 +703,23 @@ def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2,
 
 
 # ------------------------------------------------------------
-# 2. SCST + Penalized BLEU
+#  SCST + Penalized BLEU
 # ------------------------------------------------------------
 
 def train_scst(model, train_dataset, tokenizer, device):
     print("\n===== SCST + Penalized BLEU Reward =====")
-
-    return scst_train(
-        model,
-        train_dataset,
-        tokenizer,
-        device,
-        "scst",
-        epochs=2,
-        lr=5e-7
-    )
-
+    return scst_train(model, train_dataset, tokenizer, device, "scst", epochs=2, lr=5e-7)
 
 # ------------------------------------------------------------
-# 3. Quality-Guided Reward
+# SCST + Quality-Guided Reward
 # ------------------------------------------------------------
 
 def train_quality_guided(model, train_dataset, tokenizer, device):
-    print("\n===== Quality-Guided Reward =====")
-
-    return scst_train(
-        model,
-        train_dataset,
-        tokenizer,
-        device,
-        "quality",
-        epochs=2,
-        lr=5e-7
-    )
+    print("\n===== SCST + Quality-Guided Reward =====")
+    return scst_train(model, train_dataset, tokenizer, device, "quality", epochs=2, lr=5e-7)
 
 # ------------------------------------------------------------
-# 4. Two-Phase RL
+# Two-Phase RL
 # ------------------------------------------------------------
 def train_two_phase_rl(model, train_dataset, tokenizer, device):
     print("\n===== Two-Phase RL =====")
@@ -758,10 +728,6 @@ def train_two_phase_rl(model, train_dataset, tokenizer, device):
     print("Phase 2: Quality-Guided Reward")
     model = scst_train(model, train_dataset, tokenizer, device, "quality", epochs=1, lr=3e-7)
     return model
-
-# ------------------------------------------------------------
-# 5. Two-Phase RL + STSC / Weighted Quality
-# ------------------------------------------------------------
 
 def seed_everything(seed=11711):
     random.seed(seed)
