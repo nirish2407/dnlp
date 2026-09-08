@@ -458,8 +458,8 @@ class MultitaskBERT(nn.Module):
 
         Cross encoder:
             [CLS] sentence1 [SEP] sentence2 [SEP]
-            -> BERT
-            -> pooled [CLS]
+            -> BERT last_hidden_state
+            -> masked mean pooling
             -> 26 logits
         """
 
@@ -474,10 +474,17 @@ class MultitaskBERT(nn.Module):
                 )
             )
 
-            pooled = self.forward(
+            bert_output = self.bert(
                 merged_ids,
                 merged_mask,
                 merged_token_type_ids,
+            )
+
+            hidden_states = bert_output["last_hidden_state"]
+
+            pooled = masked_mean_pool(
+                hidden_states,
+                merged_mask,
             )
 
             pooled = self.dropout(pooled)
