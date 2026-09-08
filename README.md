@@ -2489,14 +2489,18 @@ Starting from a baseline (Dev MCC = 0.193), I conducted **13 controlled experime
 
 ## 5.1) Task Description
 
+The task is to generate a paraphrase of an original sentence.
+
+Each example contains two sentences:
+
 - **Sentence 1:** the original sentence
 - **Sentence 2:** its paraphrase
 
-The task is to generate a paraphrase of Sentence 1 as Sentence 2.
+The model takes Sentence 1 as input and generates Sentence 2 as output.
 
-The model must preserve the meaning of the original sentence while generating a different surface form.
+The generated sentence should keep the meaning of the original sentence while using different wording.
 
-The project uses **BART-large** for paraphrase generation. The input is constructed from the original sentence together with the available segment location and paraphrase type information.
+We use **BART-large** for paraphrase generation. The input contains the original sentence, the segment location, and the available paraphrase type information.
 
 The input format is:
 
@@ -2506,16 +2510,18 @@ sentence1 <SEP> sentence1_segment_location <SEP> paraphrase_type_ids
 
 ## 5.2) Dataset
 
-The project uses the **Extended Paraphrase Typology Corpus (ETPC)** for paraphrase generation.
+We use the **Extended Paraphrase Typology Corpus (ETPC)** for the main paraphrase-generation experiments.
 
-The ETPC training data is split into **80% training** and **20% development** data.
+The ETPC data is split into **80% training** and **20% development** data.
 
 | Dataset | Samples |
 |---|---:|
 | Training | 2,184 |
 | Development | 546 |
 
-A separate **25,000-sample ParaNMT** dataset is also used as a training-data augmentation condition for the BART baseline.
+The ETPC dataset also provides **paraphrase type information**. We use this information in some experiments to test whether it can help the model generate better paraphrases.
+
+We also use a separate **25,000-sample ParaNMT dataset** as an additional training-data condition. The goal is to test whether more paraphrase examples can improve the BART baseline.
 
 For the ParaNMT condition:
 
@@ -2526,48 +2532,89 @@ For the ParaNMT condition:
 | Combined training | 27,184 |
 | ETPC development | 546 |
 
-The ETPC development set remains unchanged when ParaNMT is added.
+The same **546 ETPC development examples** are used for evaluation in both conditions. This allows us to compare the results directly.
+
+ParaNMT is used only as a separate data-augmentation experiment. The main improvement methods use the ETPC training and development data.
 
 ## 5.3) Baseline Implementation
 
 The baseline uses a pretrained **BART-large** model for supervised paraphrase generation.
 
-The model is fine-tuned on the ETPC training data using the target paraphrase (`sentence2`) as the supervised generation target.
+The model is fine-tuned on the ETPC training set. **Sentence 2** is used as the target output.
+
+The model uses the standard sequence-to-sequence training objective provided by BART.
+
+The supervised BART model is used as the baseline for all later experiments. Each improvement is compared with this baseline using the same development set and evaluation metrics.
 
 ### 5.3.1) Baseline Model Configuration
 
 | Parameter | Configuration |
 |---|---|
-| Pretrained model | facebook/bart-large |
+| Pretrained model | `facebook/bart-large` |
 | Task | Paraphrase generation |
 | Optimizer | AdamW |
-| Learning rate | 1e-5 |
-| Batch size | 4 |
-| Number of epochs | 5 |
-| Maximum input length | 256 |
-| Maximum generation length | 50 |
-| Beam size | 5 |
-| Early stopping | True |
+| Learning rate | `1e-5` |
+| Batch size | `4` |
+| Number of epochs | `5` |
+| Maximum input length | `256` |
+| Maximum generation length | `50` |
+| Beam size | `5` |
+| Early stopping | `True` |
 | Dataset | ETPC |
-| Train/Development split | 80/20 |
-| Training samples | 2,184 |
-| Development samples | 546 |
-| Random seed | 11711 |
+| Train/Development split | `80/20` |
+| Training samples | `2,184` |
+| Development samples | `546` |
+| Random seed | `11711` |
 
 ### 5.3.2) Baseline Training and Generation
 
-The BART-large model is fine-tuned for **5 epochs** using supervised sequence-to-sequence learning with AdamW, a learning rate of **1e-5**, and a batch size of **4**.
+The model is fine-tuned for **5 epochs** using supervised sequence-to-sequence training.
 
-During generation, the trained model uses beam search with a maximum generation length of **50 tokens**, **5 beams**, and early stopping.
+During generation, we use **beam search with 5 beams** to select the output sequence. The maximum generation length is **50 tokens**, and early stopping is enabled.
 
-The development set is evaluated after each training epoch using BLEU and Penalized BLEU.
+The development set is evaluated after every training epoch using **BLEU** and **Penalized BLEU**.
 
-## 5.4) Evaluation
+The final baseline result is used as the reference for the later experiments.
 
-The generation models are evaluated on the ETPC development set using **BLEU** and **Penalized BLEU**.
+### 5.3.3) ParaNMT Training Setup
 
-- **BLEU:** measures the similarity between the generated paraphrase and the reference paraphrase.
-- **Penalized BLEU:** reduces the score when the generated sentence is too similar to the original input.
+We also tested whether additional paraphrase data could improve the BART baseline.
+
+For this experiment, we added **25,000 ParaNMT examples** to the **2,184 ETPC training examples**. This gives a total of **27,184 training examples**.
+
+The **546 ETPC development examples** were kept unchanged. This allows us to compare the result directly with the ETPC-only baseline.
+
+Before training, the ParaNMT data was cleaned. We removed duplicate pairs, pairs where both sentences were identical, and very short sentence pairs.
+
+The remaining 25,000 examples were randomly sampled using the same seed as the ETPC split.
+
+The same BART-large architecture and supervised training procedure were used.
+
+| Parameter | Configuration |
+|---|---|
+| Pretrained model | `facebook/bart-large` |
+| ETPC training samples | 2,184 |
+| ParaNMT samples | 25,000 |
+| Combined training samples | 27,184 |
+| Development samples | 546 |
+| Optimizer | AdamW |
+| Learning rate | `1e-5` |
+| Batch size | `4` |
+| Number of epochs | `5` |
+| Maximum input length | `256` |
+| Maximum generation length | `50` |
+| Beam size | `5` |
+| Early stopping | `True` |
+| Random seed | `11711` |
+
+The purpose of this experiment was to see whether more paraphrase training data could improve the supervised BART model before changing the training objective.
+
+### 5.3.4) Evaluation
+
+The generation models are evaluated on the **ETPC development set** using two metrics:
+
+- **BLEU:** measures how similar the generated paraphrase is to the reference paraphrase.
+- **Penalized BLEU:** considers both similarity to the reference and how different the generated sentence is from the original input.
 
 The Penalized BLEU score is calculated as:
 
@@ -2575,89 +2622,318 @@ The Penalized BLEU score is calculated as:
 Penalized BLEU = BLEU(reference) × (100 - BLEU(input)) / 52
 ```
 
-## 5.5) Improvements
+### 5.3.5) Training and Execution
 
-Three major training improvements were implemented on top of the supervised BART baseline:
+All BART experiments can be run from the project directory using the same Python script.
 
-1. **SCST + Penalized BLEU**
+The `--method` argument selects the experiment. The `--data` argument selects the training data.
+
+**BART Baseline on ETPC:**
+
+```bash
+python bart_generation.py --method baseline --data etpc --use_gpu
+```
+
+**SCST + Penalized BLEU on ETPC:**
+
+```bash
+python bart_generation.py --method scst --data etpc --use_gpu
+```
+
+**SCST + Quality-Guided Reward on ETPC:**
+
+```bash
+python bart_generation.py --method quality --data etpc --use_gpu
+```
+
+**Two-Phase RL on ETPC:**
+
+```bash
+python bart_generation.py --method twophase --data etpc --use_gpu
+```
+
+The additional improvements can be run together with:
+
+```bash
+python bart_generation.py --method small --data etpc --use_gpu
+```
+
+This runs:
+
+```text
+Type Auxiliary Loss
+Type-Aware Generation
+Reverse Generation
+Regularization
+Reranking
+```
+
+The ParaNMT data-augmentation experiment can be run with:
+
+```bash
+python bart_generation.py --method baseline --data paranmt --use_gpu
+```
+
+For experiments that support both datasets, we can use:
+
+```bash
+python bart_generation.py --method baseline --data both --use_gpu
+```
+
+The random seed can be changed with `--seed`. The default seed used in our experiments is **11711**.
+
+For example:
+
+```bash
+python bart_generation.py --method baseline --data etpc --use_gpu --seed 11711
+```
+
+After each experiment, the trained model and generated predictions are saved.
+
+The development-set BLEU and Penalized BLEU scores are also printed during training and evaluation. This makes it easy to check the results directly in the terminal.
+
+## 5.4) Improvements
+
+After establishing the supervised BART baseline, we tested several approaches to improve paraphrase generation.
+
+The experiments were divided into two groups.
+
+The first group contains the main improvements based on sequence-level reinforcement learning:
+
+1. **SCST + Penalized BLEU Reward**
 2. **SCST + Quality-Guided Reward**
 3. **Two-Phase RL**
 
-In addition, **ParaNMT 25K** was used as a separate training-data augmentation experiment for the BART baseline.
+The second group contains smaller experiments. These experiments test different ways of using paraphrase-type information, changing the training data, improving training stability, and selecting better generated candidates. We call this group **Additional Improvements**.
 
-All methods use the same ETPC development set and the same BLEU and Penalized BLEU evaluation procedure.
+The goal is not only to increase BLEU. We also want to reduce copying of the original sentence. Therefore, we compare the methods using both **BLEU** and **Penalized BLEU**.
 
-### 5.5.1) SCST + Penalized BLEU
+Each experiment starts from the supervised BART model and uses the same ETPC development set for evaluation.
 
-**Self-Critical Sequence Training (SCST)** is used to fine-tune the supervised BART model with a sequence-level reward.
+### 5.4.1) SCST + Penalized BLEU
 
-The reward is based on both reference similarity and source-copying:
+We chose **Self-Critical Sequence Training (SCST)** as the first improvement.
+
+The supervised BART baseline uses token-level loss during training. However, our evaluation looks at the complete generated paraphrase.
+
+SCST allows us to use a sequence-level reward. This means that the model receives feedback based on the quality of the complete generated sentence.
+
+We also wanted to reduce the tendency of the model to copy the original input. Therefore, we used **Penalized BLEU** as the reward instead of using reference BLEU alone.
+
+### Motivation
+
+A main problem in paraphrase generation is **source copying**.
+
+A generated sentence can be very close to the original input and still get a reasonable BLEU score because many words are shared.
+
+Our goal is to keep the meaning of the original sentence while changing its wording.
+
+Penalized BLEU is useful for this because it rewards similarity to the reference paraphrase and reduces the reward when the generated sentence is too similar to the source.
+
+The reward is calculated as:
 
 ```text
 Penalized BLEU Reward = BLEU(prediction, target) × (1 - BLEU(prediction, source))
 ```
 
-For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+The first part rewards similarity to the reference. The second part reduces the reward for copying the source sentence.
 
-Configuration:
+### How it works
+
+For each training example, the model generates two outputs:
+
+- a **sampled sequence** using top-p sampling
+- a **greedy sequence** using beam search
+
+Both outputs are scored using the same reward.
+
+The difference between the two rewards is used as the advantage:
+
+```text
+Advantage = Sampled Reward - Greedy Reward
+```
+
+If the sampled sequence receives a higher reward, the model is encouraged to produce similar outputs.
+
+If the sampled sequence receives a lower reward, the update moves in the opposite direction.
+
+This allows the model to learn from the quality of the complete generated paraphrase instead of only individual target tokens.
+
+### Configuration
 
 | Parameter | Configuration |
 |---|---|
-| Starting model | Supervised BART-large |
-| Training method | SCST |
-| Reward | Penalized BLEU |
-| Batch size | 4 |
-| RL learning rate | 5e-7 |
-| RL epochs | 2 |
-| Maximum input length | 256 |
-| Maximum generation length | 50 |
+| Starting model | `Supervised BART-large` |
+| Training method | `SCST` |
+| Reward | `Penalized BLEU` |
+| Batch size | `4` |
+| RL learning rate | `5e-7` |
+| RL epochs | `2` |
+| Maximum input length | `256` |
+| Maximum generation length | `50` |
 | Sampling | Top-p sampling |
-| Top-p | 0.92 |
-| Temperature | 0.8 |
-| No-repeat n-gram size | 3 |
+| Top-p | `0.92` |
+| Temperature | `0.8` |
+| No-repeat n-gram size | `3` |
 | Greedy decoding | Beam search |
-| Number of beams | 5 |
+| Number of beams | `5` |
 
-### 5.5.2) SCST + Quality-Guided Reward
+### Outcome
 
-**Self-Critical Sequence Training (SCST)** is used with a quality-guided reward that combines reference similarity, semantic similarity, lexical variation, syntactic variation, and a source-copying penalty.
+The supervised BART baseline achieved:
+
+| Metric | Score |
+|---|---:|
+| BLEU | 47.5591 |
+| Penalized BLEU | 8.2465 |
+
+After applying SCST with the Penalized BLEU reward:
+
+| Metric | Score |
+|---|---:|
+| BLEU | **48.1493** |
+| Penalized BLEU | 5.5638 |
+
+BLEU increased from **47.5591 to 48.1493**. This means that the generated sentences became slightly closer to the reference paraphrases.
+
+However, Penalized BLEU decreased from **8.2465 to 5.5638**.
+
+This shows that SCST improved reference matching, but it did not improve the balance between reference similarity and source-sentence variation.
+
+### 5.4.2) SCST + Quality-Guided Reward
+
+The second improvement also uses **Self-Critical Sequence Training (SCST)**.
+
+However, instead of using only Penalized BLEU, we use a **Quality-Guided Reward**.
+
+We chose this approach because the first SCST experiment showed that improving BLEU alone was not enough. The model should keep the meaning of the original sentence, but it should also make enough changes to create a real paraphrase.
+
+### Motivation
+
+The SCST + Penalized BLEU experiment slightly improved BLEU, but its Penalized BLEU score became lower than the baseline.
+
+This suggested that the reward was not giving the model enough information about the different parts of paraphrase quality.
+
+We therefore designed a broader reward. It considers:
+
+- similarity to the reference
+- semantic similarity to the original sentence
+- lexical variation
+- syntactic variation
+- source copying
 
 The reward is calculated as:
 
 ```text
-Quality Reward = 0.20 × reference score+ 0.45 × semantic similarity + 0.20 × lexical variation + 0.15 × syntactic variation - 0.40 × copy penalty
+Quality Reward =
+0.20 × reference score
++ 0.45 × semantic similarity
++ 0.20 × lexical variation
++ 0.15 × syntactic variation
+- 0.40 × copy penalty
 ```
 
-The copy penalty is calculated as:
+The copy penalty is:
 
 ```text
 Copy Penalty = max(0, source BLEU - 0.15)
 ```
 
-For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+The reference score measures how close the generated sentence is to the reference paraphrase.
 
-Configuration:
+Semantic similarity checks whether the generated sentence keeps the meaning of the source.
+
+Lexical variation measures how much the wording has changed.
+
+Syntactic variation measures changes in the sentence structure.
+
+The copy penalty reduces the reward when the generated sentence is too close to the source.
+
+### How it works
+
+The SCST training process is the same as in the previous experiment.
+
+For each training example, the model generates:
+
+- a **sampled sequence**
+- a **greedy sequence**
+
+The sampled sequence uses top-p sampling. The greedy sequence is generated using beam search.
+
+Both outputs are scored using the Quality-Guided Reward.
+
+Their difference is used as the advantage:
+
+```text
+Advantage = Sampled Reward - Greedy Reward
+```
+
+If the sampled paraphrase receives a higher reward than the greedy output, the model is encouraged to produce outputs with similar properties.
+
+This allows the model to consider several parts of paraphrase quality instead of only matching the reference.
+
+### Configuration
 
 | Parameter | Configuration |
 |---|---|
-| Starting model | Supervised BART-large |
-| Training method | SCST |
-| Reward | Quality-Guided Reward |
-| Batch size | 4 |
-| RL learning rate | 5e-7 |
-| RL epochs | 2 |
-| Maximum input length | 256 |
-| Maximum generation length | 50 |
+| Starting model | `Supervised BART-large` |
+| Training method | `SCST` |
+| Reward | `Quality-Guided Reward` |
+| Batch size | `4` |
+| RL learning rate | `5e-7` |
+| RL epochs | `2` |
+| Maximum input length | `256` |
+| Maximum generation length | `50` |
 | Sampling | Top-p sampling |
-| Top-p | 0.92 |
-| Temperature | 0.8 |
-| No-repeat n-gram size | 3 |
+| Top-p | `0.92` |
+| Temperature | `0.8` |
+| No-repeat n-gram size | `3` |
 | Greedy decoding | Beam search |
-| Number of beams | 5 |
+| Number of beams | `5` |
 
-### 5.5.3) Two-Phase RL
+### Outcome
 
-Two-Phase Reinforcement Learning applies two sequence-level reinforcement-learning objectives sequentially after supervised BART training.
+The supervised BART baseline achieved:
+
+| Metric | Score |
+|---|---:|
+| BLEU | 47.5591 |
+| Penalized BLEU | 8.2465 |
+
+After applying SCST with the Quality-Guided Reward:
+
+| Metric | Score |
+|---|---:|
+| BLEU | 43.7547 |
+| Penalized BLEU | **15.3207** |
+
+Penalized BLEU increased from **8.2465 to 15.3207**.
+
+This shows that the Quality-Guided Reward encouraged the model to produce outputs that were more different from the original input.
+
+However, BLEU decreased from **47.5591 to 43.7547**.
+
+This means that the generated sentences became more varied, but they were less similar to the reference paraphrases.
+
+### 5.4.3) Two-Phase RL
+
+The first two experiments showed that the two rewards encouraged different behaviours.
+
+**SCST + Penalized BLEU** kept a higher BLEU score but did not improve Penalized BLEU.
+
+**Quality-Guided Reward** produced more variation, but BLEU decreased.
+
+We therefore used **Two-Phase Reinforcement Learning** to combine the two approaches.
+
+The idea was to first reduce source copying and then use the broader quality reward.
+
+### Motivation
+
+The main goal was to find a better balance between **reference similarity and paraphrase variation**.
+
+The first phase uses **SCST with Penalized BLEU**. This gives the model an objective that considers both the reference and source copying.
+
+The second phase uses the **Quality-Guided Reward**. This adds semantic, lexical, and syntactic information to the reward.
 
 The training process is:
 
@@ -2669,25 +2945,425 @@ Phase 1: SCST + Penalized BLEU
 Phase 2: SCST + Quality-Guided Reward
 ```
 
-In the first phase, SCST is trained using the Penalized BLEU reward. The resulting model is then further fine-tuned in the second phase using the Quality-Guided reward.
+### How it works
 
-Configuration:
+In **Phase 1**, the model is trained with the Penalized BLEU reward.
+
+The goal is to keep the generated sentence close to the reference while reducing unnecessary copying of the source.
+
+In **Phase 2**, the resulting model is further trained with the Quality-Guided Reward.
+
+This reward includes:
+
+- reference similarity
+- semantic similarity
+- lexical variation
+- syntactic variation
+- copy penalty
+
+We used one RL epoch for each phase.
+
+The learning rate was reduced in the second phase because the model had already been updated during the first phase.
+
+### Configuration
 
 | Parameter | Phase 1 | Phase 2 |
 |---|---|---|
 | Training method | SCST | SCST |
 | Reward | Penalized BLEU | Quality-Guided Reward |
-| RL learning rate | 5e-7 | 3e-7 |
-| RL epochs | 1 | 1 |
-| Batch size | 4 | 4 |
-| Maximum input length | 256 | 256 |
-| Maximum generation length | 50 | 50 |
+| RL learning rate | `5e-7` | `3e-7` |
+| RL epochs | `1` | `1` |
+| Batch size | `4` | `4` |
+| Maximum input length | `256` | `256` |
+| Maximum generation length | `50` | `50` |
 | Sampling | Top-p sampling | Top-p sampling |
-| Top-p | 0.92 | 0.92 |
-| Temperature | 0.8 | 0.8 |
-| No-repeat n-gram size | 3 | 3 |
+| Top-p | `0.92` | `0.92` |
+| Temperature | `0.8` | `0.8` |
+| No-repeat n-gram size | `3` | `3` |
 | Greedy decoding | Beam search | Beam search |
-| Number of beams | 5 | 5 |
+| Number of beams | `5` | `5` |
+
+### Outcome
+
+The supervised BART baseline achieved:
+
+| Metric | Baseline |
+|---|---:|
+| BLEU | 47.5591 |
+| Penalized BLEU | 8.2465 |
+
+After Two-Phase RL:
+
+| Metric | Two-Phase RL |
+|---|---:|
+| BLEU | 26.3479 |
+| Penalized BLEU | **23.7405** |
+
+Two-Phase RL produced the **highest Penalized BLEU** among the main RL experiments.
+
+Penalized BLEU increased from **8.2465 to 23.7405**.
+
+This shows that the two-stage training strongly encouraged the model to produce outputs that were less similar to the original input.
+
+However, BLEU dropped from **47.5591 to 26.3479**.
+
+This means that the model became much more varied, but the generated sentences moved too far away from the reference paraphrases.
+
+### 5.4.4) Additional Improvements
+
+After testing the main reinforcement-learning methods, we also tested several smaller improvements.
+
+The goal was to see whether the BART baseline could be improved without changing the main reinforcement-learning setup.
+
+These experiments test different parts of the paraphrase-generation process. Some use the **ETPC paraphrase type information**. Others change the training data, regularization, or final output selection.
+
+The experiments were:
+
+| Improvement | Main idea |
+|---|---|
+| **Type Auxiliary Loss** | Add an additional loss to predict the paraphrase type while training BART. |
+| **Type-Aware Generation** | Give the paraphrase type directly to the model as part of the input. |
+| **Reverse Generation** | Add reversed sentence pairs to the training data. |
+| **Regularization** | Use weight decay and label smoothing to reduce overfitting. |
+| **Reranking** | Generate several candidates and select the one with the best quality score. |
+| **Quality Control** | Search different semantic, lexical, and syntactic control settings and select the best combination. |
+
+### Motivation
+
+The ETPC dataset provides paraphrase type information.
+
+We wanted to test whether this information could help the model learn the type of transformation needed for each example.
+
+We also tested reverse training because the same pair of paraphrases can be used in both directions.
+
+Regularization was tested because the dataset is relatively small and the model can overfit during fine-tuning.
+
+Reranking was used to improve the final output without changing the training objective.
+
+Quality Control was used to test whether different levels of semantic, lexical, and syntactic control could improve the final score.
+
+### How the improvements work
+
+**Type Auxiliary Loss** adds a second training objective to the normal generation loss.
+
+The additional classifier predicts which paraphrase types are present in the example. The auxiliary loss has a small weight so that the main generation task remains the main objective.
+
+**Type-Aware Generation** uses the paraphrase type information directly in the model input.
+
+The type IDs are converted into special tokens such as `TYPE_1`, `TYPE_2`, and so on.
+
+This allows the model to see the intended paraphrase operation before generating the output.
+
+**Reverse Generation** adds reversed sentence pairs to the training data.
+
+For example, if the original example is:
+
+```text
+Sentence 1 → Sentence 2
+```
+
+the reversed example is also added:
+
+```text
+Sentence 2 → Sentence 1
+```
+
+This gives the model training examples in both directions.
+
+**Regularization** changes the training setup by using weight decay and label smoothing.
+
+The goal is to reduce over-confidence and overfitting while keeping the normal supervised generation objective.
+
+**Reranking** generates multiple candidate paraphrases instead of selecting only one output.
+
+The candidates are scored using semantic similarity, lexical variation, syntactic variation, and source copying.
+
+The candidate with the highest combined quality score is selected as the final output.
+
+**Quality Control** searches different combinations of semantic, lexical, and syntactic control values.
+
+The best combination found in the search was:
+
+```text
+semantic = 70
+lexical = 30
+syntactic = 50
+```
+
+### Configuration
+
+| Improvement | Configuration |
+|---|---|
+| Type Auxiliary Loss | Auxiliary type loss weight = `0.03` |
+| Type-Aware Generation | Explicit `TYPE_x` tokens in the input |
+| Reverse Generation | Original + reversed training pairs |
+| Regularization | Learning rate = `3e-6`, weight decay = `0.01`, label smoothing = `0.05` |
+| Reranking | 5 generated candidates, semantic/lexical/syntactic/copying quality score |
+| Quality Control | Best control setting: `70 / 30 / 50` |
+
+### Outcome
+
+The final development-set results were:
+
+| Method | BLEU | Penalized BLEU |
+|---|---:|---:|
+| BART Baseline | 47.5591 | 8.2465 |
+| Type Auxiliary Loss | **48.4831** | 8.4767 |
+| Type-Aware Generation | 47.4902 | 8.9795 |
+| Reverse Generation | **48.4711** | **9.4962** |
+| Regularization | 48.0809 | 6.1817 |
+| Reranking | 47.9265 | 8.6214 |
+| Quality Control | 47.8792 | 7.1875 |
+
+### 5.4.5) ParaNMT 25K Training Data Augmentation
+
+We also tested whether the supervised BART baseline could improve with more training data.
+
+For this experiment, we added **25,000 ParaNMT sentence pairs** to the **2,184 ETPC training examples**.
+
+This gave us a total of **27,184 training examples**.
+
+### Motivation
+
+The ETPC training set is relatively small.
+
+This means that the model has fewer examples to learn different ways of creating paraphrases.
+
+We therefore used **ParaNMT** to add more paraphrase examples.
+
+The goal was to see whether more training data could help the model learn better and more varied paraphrases.
+
+Unlike the RL experiments, we did not change the reward or training objective.
+
+We kept the same supervised BART training setup and only added more training data.
+
+The ETPC development set was kept unchanged. This allowed us to compare the result directly with the original BART baseline.
+
+### How it works
+
+First, the ParaNMT data was cleaned.
+
+We removed:
+
+- missing examples
+- duplicate examples
+- identical sentence pairs
+- very short sentence pairs
+
+We then selected a maximum of 25,000 examples and added them to the ETPC training data.
+
+```text
+ETPC training (2,184)
+          +
+ParaNMT (25,000)
+          ↓
+Combined training data (27,184)
+          ↓
+Supervised BART-large training
+```
+
+We used the same supervised BART setup as the baseline.
+
+### Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Starting model | `facebook/bart-large` |
+| ETPC training samples | `2,184` |
+| ParaNMT samples | `25,000` |
+| Combined training samples | `27,184` |
+| Development samples | `546` |
+| Optimizer | `AdamW` |
+| Learning rate | `1e-5` |
+| Batch size | `4` |
+| Number of epochs | `5` |
+| Maximum input length | `256` |
+| Maximum generation length | `50` |
+| Beam size | `5` |
+| Early stopping | `True` |
+| Random seed | `11711` |
+
+### Outcome
+
+The ETPC-only supervised BART baseline achieved:
+
+| Metric | ETPC Baseline |
+|---|---:|
+| BLEU | 47.5591 |
+| Penalized BLEU | 8.2465 |
+
+With the additional 25,000 ParaNMT examples:
+
+| Metric | ETPC + ParaNMT 25K |
+|---|---:|
+| BLEU | **48.1491** |
+| Penalized BLEU | **9.8083** |
+
+Adding ParaNMT improved BLEU from **47.5591 to 48.1491**.
+
+Penalized BLEU also improved from **8.2465 to 9.8083**.
+
+This means that the extra training data helped the model produce paraphrases that were slightly closer to the reference.
+
+At the same time, the outputs were also somewhat more different from the original sentences.
+
+This result shows that adding more paraphrase examples can improve the supervised BART model without changing its architecture or training objective.
+
+We also started ParaNMT versions of the RL methods.
+
+The supervised five-epoch training stage was completed for these runs, but not all RL stages were completed.
+
+In particular, the **ParaNMT SCST + Penalized BLEU** run was stopped by the HPC time limit when the SCST stage started.
+
+Because these RL runs were incomplete, we do not treat them as final RL results.
+
+Overall, the ParaNMT experiment shows that **more paraphrase training data can improve the BART baseline**.
+
+## 5.5) Results
+
+The final results are evaluated on the **546-example ETPC development set** using **BLEU** and **Penalized BLEU**.
+
+BLEU measures how close the generated paraphrase is to the reference sentence.
+
+Penalized BLEU also considers how different the generated sentence is from the original input.
+
+### 5.5.1) Main BART Experiments
+
+| Method | BLEU | Penalized BLEU |
+|---|---:|---:|
+| **BART Baseline** | 47.5591 | 8.2465 |
+| SCST + Penalized BLEU | **48.1493** | 5.5638 |
+| SCST + Quality-Guided Reward | 43.7547 | **15.3207** |
+| Two-Phase RL | 26.3479 | **23.7405** |
+
+The baseline achieves **47.5591 BLEU** and **8.2465 Penalized BLEU**.
+
+SCST + Penalized BLEU increases BLEU slightly to **48.1493**, but Penalized BLEU decreases to **5.5638**.
+
+The model becomes slightly closer to the reference, but also more similar to the original input.
+
+SCST + Quality-Guided Reward increases Penalized BLEU to **15.3207**, but BLEU decreases to **43.7547**.
+
+This shows that the model produces more varied outputs, but loses some similarity to the reference.
+
+Two-Phase RL gives the highest Penalized BLEU among the main RL experiments at **23.7405**, but BLEU drops to **26.3479**.
+
+This means that the model strongly reduces similarity to the original input, but the generated sentences also move too far away from the reference.
+
+### 5.5.2) Additional Improvement Experiments
+
+| Method | BLEU | Penalized BLEU |
+|---|---:|---:|
+| **BART Baseline** | 47.5591 | 8.2465 |
+| Type Auxiliary Loss | **48.4831** | 8.4767 |
+| Type-Aware Generation | 47.4902 | 8.9795 |
+| Reverse Generation | **48.4711** | **9.4962** |
+| Regularization | 48.0809 | 6.1817 |
+| Reranking | 47.9265 | 8.6214 |
+| Quality Control | 47.8792 | 7.1875 |
+
+Among the additional improvements, **Type Auxiliary Loss** achieves the highest BLEU score at **48.4831**.
+
+**Reverse Generation** gives the best overall balance in this group.
+
+It reaches **48.4711 BLEU** and **9.4962 Penalized BLEU**. Both scores are higher than the baseline.
+
+Type-Aware Generation and Reranking also improve Penalized BLEU compared with the baseline while keeping BLEU close to the baseline.
+
+Regularization slightly improves BLEU but decreases Penalized BLEU.
+
+Quality Control also performs below the baseline in Penalized BLEU.
+
+### 5.5.3) ParaNMT Data Augmentation
+
+We also tested whether adding more paraphrase training data could improve the supervised BART baseline.
+
+| Training Data | BLEU | Penalized BLEU |
+|---|---:|---:|
+| ETPC | 47.5591 | 8.2465 |
+| ETPC + ParaNMT 25K | **48.1491** | **9.8083** |
+
+Adding 25,000 ParaNMT examples improves both metrics.
+
+BLEU increases from **47.5591 to 48.1491**.
+
+Penalized BLEU increases from **8.2465 to 9.8083**.
+
+This shows that the additional training data helped the supervised BART model produce outputs that were slightly closer to the reference and also less similar to the original input.
+
+For the ParaNMT RL experiments, the supervised five-epoch training stage was completed, but the reinforcement-learning stages were not all completed.
+
+Therefore, these values are not treated as final RL results.
+
+| Method | Epoch-5 BLEU | Epoch-5 Penalized BLEU |
+|---|---:|---:|
+| SCST + Penalized BLEU | 47.8123 | 9.9076 |
+| SCST + Quality-Guided Reward | 47.8839 | 12.5892 |
+| Two-Phase RL | 47.6174 | 12.6577 |
+
+## 5.6) Visualization
+
+The following plots show the BLEU scores during training.
+
+They make it easier to compare how the different methods behave across the training epochs.
+
+### 5.6.1) Main BART Experiments
+
+![BLEU Score Across Training Epochs](plots/bart_main_bleu_epochs.png)
+
+The plot compares the **BART Baseline**, **SCST + Penalized BLEU**, **SCST + Quality-Guided Reward**, and **Two-Phase RL** during the five supervised training epochs.
+
+The BLEU scores remain within a similar range during supervised training.
+
+This shows that the methods start from a similar BART training setup. The larger differences between the methods appear after their additional training objectives are applied.
+
+### 5.6.2) Additional Improvement Experiments
+
+![BLEU Score Across Training Epochs](plots/bart_bleu_epochs.png)
+
+The plot compares the **BART Baseline**, **Type Auxiliary Loss**, **Type-Aware Generation**, **Reverse Generation**, **Regularization**, and **Reranking**.
+
+Most methods remain close to the baseline throughout training.
+
+**Type Auxiliary Loss** and **Reverse Generation** reach some of the highest BLEU scores by the final epoch.
+
+The other methods show smaller changes during training.
+
+### 5.6.3) ParaNMT Experiments
+
+![ParaNMT BLEU Score Across Training Epochs](plots/paranmt_bleu_epochs.png)
+
+The plot shows the BLEU scores when **25,000 ParaNMT examples** are added to the ETPC training data.
+
+The models maintain relatively high BLEU scores throughout the five supervised epochs.
+
+The **ParaNMT BART baseline** reaches **48.15 BLEU** at epoch 5.
+
+This shows that the additional training data can help the model maintain a strong BLEU score.
+
+The ParaNMT plot shows the supervised training stage separately from the final ETPC method comparison.
+
+## 5.7) References
+
+1. **BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension**  
+   Lewis et al. (2020)  
+   https://aclanthology.org/2020.acl-main.703/
+
+2. **ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation**  
+   Kovatchev, Martí, and Salamó (2018)  
+   https://aclanthology.org/L18-1221/
+
+3. **ParaNMT-50M: Pushing the Limits of Paraphrastic Sentence Embeddings with Millions of Machine Translations**  
+   Wieting and Gimpel (2018)  
+   https://aclanthology.org/P18-1042/
+
+4. **BLEU: A Method for Automatic Evaluation of Machine Translation**  
+   Papineni et al. (2002)  
+   https://aclanthology.org/P02-1040/
+
+5. **Self-Critical Sequence Training for Image Captioning**  
+   Rennie et al. (2017)  
+   https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
 
 # 6) BONUS D.1: minBERT Paraphrase Type Detection
 
