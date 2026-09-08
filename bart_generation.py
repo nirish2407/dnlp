@@ -1103,15 +1103,28 @@ def run_small_improvements(train_dataset, dev_dataset, device):
     return results
     
 def finetune_paraphrase_generation(args):
-    if args.method == "all":
-        methods = ["baseline", "scst", "quality", "twophase"]
-    else:
-        methods = [args.method]
-
     if args.data == "both":
         datasets = ["etpc", "paranmt"]
     else:
         datasets = [args.data]
+
+    # Run all five small improvements together.
+    if args.method == "small":
+        for dataset_name in datasets:
+            if dataset_name == "etpc":
+                full_dataset = pd.read_csv("data/etpc-paraphrase-train.csv")
+                train_dataset, dev_dataset = train_test_split(full_dataset, test_size=0.2, random_state=args.seed)
+            else:
+                train_dataset, dev_dataset = load_paranmt_training_data(args.seed)
+
+            device = torch.device("cuda") if args.use_gpu and torch.cuda.is_available() else torch.device("cpu")
+            run_small_improvements(train_dataset, dev_dataset, device)
+        return
+
+    if args.method == "all":
+        methods = ["baseline", "scst", "quality", "twophase"]
+    else:
+        methods = [args.method]
 
     results = []
 
@@ -1123,12 +1136,7 @@ def finetune_paraphrase_generation(args):
             print(f"TRAINING DATA: {dataset_name}")
             print("=" * 70)
 
-            dev_score = run_single_experiment(
-                method,
-                dataset_name,
-                args.seed,
-                args.use_gpu
-            )
+            dev_score = run_single_experiment(method, dataset_name, args.seed, args.use_gpu)
 
             results.append({
                 "method": method,
@@ -1144,12 +1152,9 @@ def finetune_paraphrase_generation(args):
     print("=" * 70)
     print(results_df.to_string(index=False))
 
-    results_df.to_csv(
-        "predictions/bart/bart_experiment_summary.csv",
-        index=False
-    )
+    results_df.to_csv("predictions/bart/bart_experiment_summary.csv", index=False)
 
-    print("\nSaved summary to predictions/bart/bart_generation.csv")
+    print("\nSaved summary to predictions/bart/bart_experiment_summary.csv")
 
 if __name__ == "__main__":
     args = get_args()
