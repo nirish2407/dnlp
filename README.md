@@ -3309,7 +3309,7 @@ They make it easier to compare how the different methods behave across the train
 
 ### 5.6.1) Main BART Experiments
 
-![BLEU Score Across Training Epochs](/analysis/5_Bart_Paraphrase_Generation/Improvements.png)
+![BLEU Score Across Training Epochs](analysis/5_Bart_Paraphrase_Generation/Implementations.png)
 
 The plot compares the **BART Baseline**, **SCST + Penalized BLEU**, **SCST + Quality-Guided Reward**, and **Two-Phase RL** during the five supervised training epochs.
 
@@ -3319,7 +3319,7 @@ This shows that the methods start from a similar BART training setup. The larger
 
 ### 5.6.2) Additional Improvement Experiments
 
-![BLEU Score Across Training Epochs](analysis/5_Bart_Paraphrase_Generation/Additional Implementations.png)
+![BLEU Score Across Training Epochs](analysis/5_Bart_Paraphrase_Generation/Additional_Implementations.png)
 
 The plot compares the **BART Baseline**, **Type Auxiliary Loss**, **Type-Aware Generation**, **Reverse Generation**, **Regularization**, and **Reranking**.
 
