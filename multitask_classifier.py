@@ -29,6 +29,7 @@ from moe import (
 )
 from optimizer import AdamW
 from qqp_augment import augment_train
+from bonus_d1_minBert_paraphrase_detection_helper_functions import *
 
 # Allow disabling tqdm progress bars via environment variable (useful on cluster)
 TQDM_DISABLE = False
@@ -44,15 +45,14 @@ def seed_everything(seed=11711):
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
 
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
 
 BERT_HIDDEN_SIZE = 768
 N_SENTIMENT_CLASSES = 5
-N_PARAPHRASE_TYPES = 26
-# ETPC uses labels 1..31, but these five IDs are not used for detection.
-ETPC_UNUSED_TYPES = {12, 19, 20, 23, 27}
-ETPC_ACTIVE_TYPES = [i for i in range(1, 32) if i not in ETPC_UNUSED_TYPES]
-ETPC_TYPE_TO_INDEX = {label: idx for idx, label in enumerate(ETPC_ACTIVE_TYPES)}
-
 
 def masked_mean_pool(hidden_states, attention_mask):
     """
@@ -66,36 +66,6 @@ def masked_mean_pool(hidden_states, attention_mask):
     # clamp or an all-padding row divides by zero
     counts = mask.sum(dim=1).clamp(min=1e-9)
     return summed / counts
-
-
-def etpc_labels_to_binary(labels):
-    """Convert ETPC paraphrase-type labels to a 26-dimensional multi-hot vector."""
-    if labels is None:
-        return [0.0] * N_PARAPHRASE_TYPES
-
-    # load_multitask_data may return labels as a list, number, or a string.
-    if isinstance(labels, torch.Tensor):
-        labels = labels.detach().cpu().tolist()
-
-    if isinstance(labels, str):
-        labels = [int(x) for x in re.findall(r"\d+", labels)]
-    elif isinstance(labels, (int, np.integer)):
-        labels = [int(labels)]
-    elif isinstance(labels, (float, np.floating)):
-        labels = [int(labels)]
-    else:
-        labels = list(labels)
-
-    # If it is already a 26-dimensional binary vector, keep it.
-    if len(labels) == N_PARAPHRASE_TYPES and all(float(x) in (0.0, 1.0) for x in labels):
-        return [float(x) for x in labels]
-
-    binary = [0.0] * N_PARAPHRASE_TYPES
-    for label in labels:
-        label = int(label)
-        if label in ETPC_TYPE_TO_INDEX:
-            binary[ETPC_TYPE_TO_INDEX[label]] = 1.0
-    return binary
 
 def binarize_etpc_dataset(dataset):
     """Replace the label field (index 2) of each ETPC example by a 26-way multi-hot label."""
@@ -768,7 +738,22 @@ def train_multitask(args):
                     b_ids_1, b_mask_1, b_ids_2, b_mask_2
                 )
 
-                loss = F.binary_cross_entropy_with_logits(logits, b_labels)
+                if args.etpc_focal_gamma > 0.0:
+
+                    loss = multilabel_focal_loss(
+                        logits,
+                        b_labels,
+                        gamma=args.etpc_focal_gamma
+                    )
+
+                else:
+
+                    # Exact original ETPC objective.
+
+                    loss = F.binary_cross_entropy_with_logits(
+                        logits,
+                        b_labels,
+                    )
 
                 loss.backward()
 
@@ -1375,6 +1360,16 @@ def get_args():
         help="subsample size for the per-epoch train-set evaluation (0 = full set)",
     )
 
+    parser.add_argument(
+        "--etpc_focal_gamma",
+        type=float,
+        default=2.0,
+        help=(
+            "Focusing parameter for ETPC multi-label Focal Loss. "
+            "0 disables focal loss and reproduces BCE; "
+        ),
+    )
+
     args = parser.parse_args()
     if args.sts_mode == "auto":
         # Single-task STS uses the parameter-free cosine head; every multitask
@@ -1400,6 +1395,8 @@ def get_args():
         parser.error("--moe_jitter must lie in [0, 1)")
     if args.sts_corr_weight < 0:
         parser.error("--sts_corr_weight must be non-negative")
+    if args.etpc_focal_gamma < 0:
+        parser.error("--etpc_focal_gamma must be non-negative")
     return args
 
 
