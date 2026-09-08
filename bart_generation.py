@@ -230,7 +230,7 @@ def train_model(model, train_data, dev_data, device, tokenizer):
 
 def load_paranmt_training_data(seed=11711):
     etpc = pd.read_csv("data/etpc-paraphrase-train.csv")
-    paranmt = pd.read_csv("data/paranmt-25k.csv")
+    paranmt = pd.read_csv("analysis/5_Bart_Paraphrase_Generation/Data/paraNMT.csv")
 
     if "sentence1" not in paranmt.columns or "sentence2" not in paranmt.columns:
         paranmt = paranmt.rename(columns={"source": "sentence1", "target": "sentence2"})
