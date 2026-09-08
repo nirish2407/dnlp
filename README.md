@@ -1766,7 +1766,9 @@ the model must determine **which paraphrase types occur between them**.
 
 The **Extended Paraphrase Typology Corpus (ETPC)** defines **26 fine-grained paraphrase types**, organized into six higher-level groups. A sentence pair may contain multiple paraphrase types from below simultaneously.
 
-| ETPC Label ID | Paraphrase Type | Higher-Level Group | Description | Positive | Negative | Class Weight | Interpretation |
+**Note:** The statistics reported in the table below are calculated from the 80/20 multilabel-stratified train/dev split of the ETPC training dataset. The split preserves the distribution of the 26 paraphrase types as consistently as possible across the training and development sets. Positive and negative counts, as well as the corresponding class weights in the table below, are therefore based on the resulting training split.
+
+| ETPC Label ID* | Paraphrase Type* | Higher-Level Group | Description | Positive | Negative | Class Weight | Interpretation |
 |---:|---|---|---|---:|---:|---:|---|
 | 1 | Inflectional Changes | Morphology-based changes | Changes involving inflectional morphology. | 293 | 1886 | 6.4369 | Common |
 | 2 | Modal Verb Changes | Morphology-based changes | Changes involving modal verbs. | 101 | 2078 | 20.5743 | Rare |
@@ -1793,18 +1795,34 @@ The **Extended Paraphrase Typology Corpus (ETPC)** defines **26 fine-grained par
 | 28 | Entailment | Extremes | One expression entails another. | 192 | 1987 | 10.3490 | Rare |
 | 29 | Identity | Extremes | The corresponding expression remains essentially identical. | 2162 | 17 | 0.0079 | ⚠️ Extremely Common |
 | 30 | Non-paraphrase | Extremes | The two expressions do not constitute a paraphrase. | 345 | 1834 | 5.3159 | Common |
-| 31 | — | — | — | 48 | 2131 | 44.3958 | Extremely Rare |
+| 31 | Negation Switching | Syntax-based changes | Changes that switch the polarity/negation of an expression | 48 | 2131 | 44.3958 | Extremely Rare |
 
-The project uses the **Extended Paraphrase Typology Corpus (ETPC)**, which contains 3,900 sentence pairs annotated with the above **26 fine-grained paraphrase types**.
+*I could not find the original numbered (ETPC Label ID → Paraphrase Type) mapping published anywhere publicly. The mapping above is therefore based on the best of my knowledge.
 
-## 4.2) Training and Execution
+The project uses the **Extended Paraphrase Typology Corpus (ETPC)**, which contains 3,900 sentence pairs annotated with the above **26 fine-grained paraphrase types**. The ETPC paraphrase types are highly imbalanced, with some labels occurring much more frequently than others (as seen in the above table). In such settings, accuracy can be misleading because high performance on frequent labels can mask poor performance on rare labels. MCC addresses this limitation by jointly considering correct and incorrect predictions across classes, making it a more suitable metric for imbalanced multi-label classification. Therefore, MCC is used as the primary metric for model selection and optimization.
 
-The provided project pipeline can be executed with:
+## 4.2) Execution
+
+### Additional Libraries:
+
+```
+pip install iterative-stratification
+```
+
+**iterative-stratification:** This library is used to split the multi-label dataset into train and dev sets while preserving the distribution of all 26 paraphrase labels, ensuring both sets are representative and suitable for reliable evaluation.
+
+```
+pip install optuna
+```
+
+**optuna:** The Optuna library is used for automatic hyperparameter search/optimization. It tests different combinations of learning rate, weight decay, dropout, and warmup ratio, etc and selects the combination that achieves the highest Dev MCC.
+
+### Bart Paraphrase Type Detection pipeline can be executed with:
 
 ```bash
 python bart_detection.py
 ```
-### CLI Reference
+### CLI Reference:
 
 | Argument | Type | Default | Valid Values | Description |
 |---|---|---:|---|---|
@@ -1827,7 +1845,7 @@ python bart_detection.py
 | `--asl_clip` | float | 0.05 | Non-negative float | Probability clipping value applied to negative samples in Asymmetric Loss. Used only when `--loss ASL` is selected. |
 | `--contrastive` | flag | False |  | Enables contrastive pretraining before the ETPC multi-label classification training stage. |
 
-### Pooling Strategies
+### Pooling Strategies:
 
 | Value | Description |
 |---|---|
@@ -1836,14 +1854,14 @@ python bart_detection.py
 | `max` | Uses masked maximum pooling over token representations. |
 | `eos` | Uses the representation of the last EOS token. |
 
-### Loss Functions
+### Loss Functions:
 
 | Value | Description |
 |---|---|
 | `BCE` | Uses BCEWithLogitsLoss with class-specific positive weights to handle the imbalance between positive and negative paraphrase labels. |
 | `ASL` | Uses the Asymmetric Loss, which applies different focusing parameters to positive and negative labels and supports probability clipping. |
 
-### Example Execution
+### Example Execution:
 
 ```bash
 python bart_detection.py \
@@ -2391,6 +2409,76 @@ The best-performing configuration achieves an **MCC of 0.286** with a **developm
 
 ## 4.5) Methodology (Improvements Part 02)
 
+**For more detailed Methodology, please refer [`docs/4_Bart_Paraphrase_Type_Detection/4_Bart_Paraphrase_Type_Detection.md`](docs/4_Bart_Paraphrase_Type_Detection/4_Bart_Paraphrase_Type_Detection.md)**
+
+The ETPC dataset has a severe class imbalance. Consequently, accuracy is a poor primary metric. A naive model can reach high accuracy by always predicting the majority class per label. Hence, Matthews Correlation Coefficient (MCC) is adopted as the main evaluation and model-selection criterion because it is robust to class imbalance.
+
+The system is based on a pretrained **BART-large** Transformer encoder and extends the baseline architecture with:
+
+- Early stopping and best-checkpoint restoration
+- Multi-label stratified train/development splitting
+- Dropout regularization
+- Gradient clipping
+- Learning-rate warmup and linear decay
+- AdamW optimization with decoupled weight decay
+- BCEWithLogitsLoss
+- Class-specific positive weighting
+- Per-class MCC-optimized decision thresholds
+- Masked mean, max, token-0, and EOS pooling
+- A deeper nonlinear classification head
+- Asymmetric Loss as an alternative objective
+- Optional contrastive pretraining
+- Automated hyperparameter optimization using Optuna
+
+<br>
+
+```text
+Baseline
+   │
+   ├── Pooling
+   │     ├── token-0
+   │     ├── mean
+   │     ├── max
+   │     └── EOS
+   │
+   ├── Classification head
+   │     ├── linear
+   │     └── deeper nonlinear head
+   │
+   ├── Loss
+   │     ├── BCE
+   │     ├── weighted BCE
+   │     └── ASL
+   │
+   ├── Regularization
+   │     ├── dropout
+   │     └── gradient clipping
+   │
+   ├── Optimization
+   │     ├── AdamW
+   │     ├── warmup
+   │     ├── LR decay
+   │     └── early stopping
+   │
+   ├── Data handling
+   │     └── multi-label stratification
+   │
+   ├── Prediction
+   │     └── per-class threshold optimization
+   │
+   ├── Representation learning
+   │     └── contrastive pretraining
+   │
+   ├── External features
+   │     └── linguistic feature fusion
+   │
+   └── Hyperparameter Search / Optimization
+```
+
+<br>
+
+Starting from a baseline (Dev MCC = 0.193), I conducted **13 controlled experiments**, and combined the validated improvements into a final configuration. Additional, more experimental extensions (contrastive pretraining, external linguistic features, Asymmetric Loss) were implemented, evaluated, and deliberately *not* included in the final model, but were retained (using flags --contrastive, --loss ACL) as optional configurations for transparency and further research.
+
 ## 4.6) Results
 
 ## 4.7) Visualizations
@@ -2747,6 +2835,74 @@ Development accuracy remained at 0.040 during the first four epochs before impro
 The relatively low development accuracy indicates that the baseline has substantial room for improvement. Although the training loss decreases consistently and training accuracy improves, the model's development performance remains low. This provides a useful baseline for evaluating subsequent improvements to the paraphrase type detection architecture, training procedure, loss function, or data handling.
 
 ## 6.4) Experiments (Part 02)
+
+### 6.4.1) Multi-Label Stratified Split
+
+**Motivation:** A simple random train/dev split can produce an imbalanced distribution of paraphrase types. Rare paraphrase types may occur disproportionately in either the training or development set, making the dev set less representative of the training distribution and making model evaluation less reliable. To address these issues, Multi-Label Stratified Split was used.
+
+### 6.4.2) Focal Loss for ETPC Paraphrase-Type Detection
+
+**Motivation:** The original baseline ETPC training objective uses standard **Binary Cross-Entropy (BCE)** independently for each of the 26 paraphrase-type labels. ETPC is a **multi-label classification task**, meaning that a sentence pair can contain multiple paraphrase types simultaneously. The ETPC labels are also highly imbalanced: some paraphrase types occur frequently, while others are relatively rare. With standard BCE, the large number of easy negative examples can dominate the training signal. Once the model becomes confident that a particular paraphrase type is absent, these easy negative examples provide very little useful learning signal but continue to contribute to the loss.
+
+To address this, I introduced **Multi-label Focal Loss** as an optional replacement for BCE for ETPC.
+
+**Why Focal Loss is Suitable for ETPC** Some paraphrase types occur much more frequently than others, resulting in many more negative examples for rare labels. With standard Binary Cross-Entropy (BCE), these easy negative examples can dominate the training signal. Focal Loss is suitable for ETPC because it reduces the contribution of these easy examples while giving relatively more importance to difficult examples.
+
+The key advantages are:
+
+- **Handles class imbalance:** Rare paraphrase types can receive more useful training signal.
+- **Focuses on hard examples:** Examples that the model classifies incorrectly or with low confidence contribute more to the loss.
+- **Reduces easy-negative dominance:** Confidently classified negative examples receive a smaller loss contribution.
+- **Works naturally with multi-label classification:** Focal Loss is applied independently to each of the 26 binary ETPC labels.
+- **Does not require architectural changes:** Only the training objective is changed; the BERT encoder and ETPC classifier remain unchanged.
+
+The overall objective is therefore to shift the training signal away from the large number of easy, already-correct predictions and toward **rare, difficult, and misclassified paraphrase types**, which are more informative for improving ETPC performance.
+
+### 6.4.3) ETPC Cross-Encoder
+
+**Motivation:** The original ETPC implementation uses a bi-encoder architecture, where the two sentences are encoded independently by BERT and their representations are combined afterwards. While this approach is efficient, it limits the interaction between the two sentences because BERT cannot directly attend to tokens from the other sentence during encoding. For ETPC, this is an important limitation because paraphrase types often depend on fine-grained relationships between specific words or phrases in the two sentences. Examples include substitutions, additions, deletions, and changes in the structure or wording of a sentence. These relationships are easier to model when the two sentences can attend to each other throughout the Transformer layers.
+
+To address this, a cross-encoder architecture was added for ETPC. The cross-encoder jointly processes both sentences as a single BERT input, allowing self-attention to capture token-level interactions between the two sentences. The resulting joint representation is then used to predict the 26 ETPC paraphrase types.
+
+The cross-encoder constructs a single input sequence in the standard BERT sentence-pair format:
+
+`[CLS] sentence1 [SEP] sentence2 [SEP]`
+
+Both sentences are therefore processed together in one BERT forward pass. Unlike the bi-encoder, the representation of each token can attend to tokens from the other sentence through the Transformer layers.
+
+The cross-encoder is implemented as an additional ETPC mode rather than replacing the original bi-encoder.
+
+The model can be selected using:
+
+`--paraphrase_type_mode cross`
+
+The original bi-encoder remains available using:
+
+`--paraphrase_type_mode bi`
+
+This allows direct comparison between the two architectures without removing the original implementation.
+
+The two modes therefore use the same ETPC dataset and label representation but differ in how the sentence pair is encoded:
+
+- `bi`: encode both sentences independently and combine their representations afterwards.
+- `cross`: concatenate the sentences into a single BERT input and allow cross-sentence attention throughout the encoder.
+
+The cross-encoder is therefore intended to improve ETPC paraphrase-type detection by providing BERT with direct access to interactions between the two sentences during encoding, while keeping the original bi-encoder available as a baseline and ablation.
+
+### 6.4.4) Replace representation with mean pooling
+
+**Motivation:** The ETPC is a multi-label paraphrase classification task. Unlike ordinary paraphrase detection, where a sentence pair receives a single binary label, ETPC identifies multiple types of paraphrase transformations that can occur simultaneously between two sentences. This makes the representation of the **relationship between the two sentences** particularly important. A standard `[CLS]` representation is optimized primarily as a sequence-level representation, but it may not capture all of the token-level information needed to distinguish fine-grained paraphrase transformations.
+
+For this reason, the next experiment uses **masked mean pooling over BERT's final hidden states** for ETPC cross-encoder. Mean pooling provides a representation that aggregates information from the complete jointly encoded sentence pair rather than relying exclusively on the `[CLS]` token.
+
+The motivation is therefore:
+
+- Jointly encode both sentences so that BERT can model cross-sentence interactions.
+- Preserve information from the complete encoded sequence.
+- Avoid letting the representation depend entirely on the `[CLS]` token.
+- Correctly ignore padding tokens during pooling.
+- Produce a single 768-dimensional representation suitable for the 26-way multi-label classifier.
+
 
 ## 6.5) Methodology (Improvements Part 02)
 
