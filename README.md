@@ -67,7 +67,7 @@ Only the QQP robustness experiments need external data, downloaded by a
 commit-pinned script that verifies SHA-256 checksums:
 
 ```bash
-bash scripts/qqp/download_paws_wiki.sh
+bash scripts/3_Quora_Paraphrase_Detection/download_paws_wiki.sh
 ```
 
 ### Verify the installation
@@ -94,23 +94,47 @@ required test outputs, and refuses to build an incomplete ZIP.
 
 ### Repository layout
 
+Work is grouped by task. Each task owns a directory of the same name under
+`analysis/`, `docs/`, `scripts/` and `tests/`, named after its README section.
+
 ```text
 .
-├── analysis/                   evaluation and diagnostic programs
-│   └── diag/{qqp,bonus_d2}/    tracked machine-readable metric reports
-├── data/                       course datasets (external data is ignored)
-├── docs/                       extended per-task method and result reports
+├── AI_Usage_Cards/                 one card per task
+├── analysis/                       evaluation and diagnostic programs
+│   ├── 3_Quora_Paraphrase_Detection/
+│   │   ├── diag/                   tracked machine-readable metric reports
+│   │   ├── qqp_diagnostics.py
+│   │   └── qqp_ensemble.py
+│   ├── 4_Bart_Paraphrase_Type_Detection/   experiment logs
+│   └── 7_Bonus_Multitask_Classification/
+│       ├── diag/                   tracked machine-readable metric reports
+│       ├── bonus_d2_summary.py
+│       ├── multitask_final_inference.py
+│       └── multitask_moe_diagnostics.py
+├── data/                           course datasets (external data is ignored)
+├── docs/                           extended per-task method and result reports
+│   ├── 3_Quora_Paraphrase_Detection/task-qqp.md
+│   ├── 7_Bonus_Multitask_Classification/bonus-d2-multitask.md
+│   ├── repository-guide.md         shared conventions
+│   └── task-report-template.md     shared template
 ├── predictions/
-│   ├── {bert,bart}/            canonical model outputs
-│   └── _experiments/           per-experiment grids (ignored by Git)
-├── sanity_test/                course-provided minBERT and AdamW checks
-├── scripts/{qqp,bonus_d2,shared}/   SLURM launchers
-├── tests/                      focused regression tests
-├── bert.py                     minBERT encoder
-├── moe.py                      sparse Mixture-of-Experts layers
-├── multitask_classifier.py     task heads, routing architectures, CLI
-├── multitask_training.py       QQP and multitask training engine
-└── prepare_submit.py           submission validator and packager
+│   ├── {bert,bart}/                canonical model outputs
+│   └── _experiments/               per-experiment grids (ignored by Git)
+├── sanity_test/                    course-provided minBERT and AdamW checks
+├── scripts/                        SLURM launchers
+│   ├── 3_Quora_Paraphrase_Detection/
+│   ├── 7_Bonus_Multitask_Classification/
+│   └── shared/
+├── tests/                          focused regression tests
+│   ├── 3_Quora_Paraphrase_Detection/
+│   ├── 7_Bonus_Multitask_Classification/
+│   ├── report_tables.py            shared README-table checking helpers
+│   └── test_repository_layout.py   per-task layout invariants
+├── bert.py                         minBERT encoder
+├── moe.py                          sparse Mixture-of-Experts layers
+├── multitask_classifier.py         task heads, routing architectures, CLI
+├── multitask_training.py           QQP and multitask training engine
+└── prepare_submit.py               submission validator and packager
 ```
 
 Conventions for adding a task contribution, and the merge procedure, are in
@@ -436,6 +460,909 @@ Overall, the experiments showed that the original simple architecture was alread
 
 # 2) Semantic Textual Similarity (STS)
 
+## 2.1) Task Description
+
+**Semantic textual similarity** asks a simple question: given two sentences,
+how close are they in meaning? The answer is a number from 0 (the two
+sentences have nothing to do with each other) to 5 (they mean the same
+thing). "A man is playing a guitar" and "A person plays guitar" would score
+near the top. "A man is playing a guitar" and "A dog runs through a field"
+would score near the bottom.
+
+We use the STS-B dataset: 5,719 training pairs and 1,430 development pairs.
+Each gold score is the average of several human annotators' ratings, so the
+target is a consensus judgment rather than one person's opinion.
+
+Our model handles a pair like this. Each sentence goes through BERT
+separately, which turns it into one vector, a list of 768 numbers meant to
+capture what the sentence is about. We then measure the angle between the two
+vectors using **cosine similarity**, a standard way of asking "do these two
+lists of numbers point in the same direction?" that returns a value from -1
+to 1. The final line of `predict_similarity` rescales that to the label range
+with `(cos_sim + 1) * 2.5`.
+
+We report two scores, and the difference between them matters for reading
+everything below.
+
+- **Pearson correlation** asks whether our predicted numbers track the human
+  numbers on a straight line. It cares about the actual values.
+- **Spearman correlation** only asks whether we put the pairs in the same
+  *order* as the humans did. It ignores the exact values entirely.
+
+Spearman is the one we treat as primary. Our model's output is a rescaled
+cosine, and nothing in training pushes that cosine toward any particular
+numeric range, so comparing raw values between two systems is fragile in a way
+comparing rankings is not. If a system consistently orders pairs from least to
+most similar the way people do, it is doing the task well, whether or not its
+numbers happen to land on the 0 to 5 scale nicely. This is the standard
+argument in the sentence-embedding literature (Reimers and Gurevych, 2019).
+
+## 2.2) Training and Execution
+
+One caveat about reproducibility before the commands. The `logs/` directory in
+this repository is empty, so no training log survives for any STS run. The
+commands below were reconstructed from two independent sources that agree with
+each other: the `args` namespace that `multitask_classifier.py` saves inside
+every `.pt` checkpoint, and the SLURM scripts that were actually submitted
+(`run_sts_meanpool.sh`, `run_sts_tuned.sh`, `run_nli_pretrain.sh`,
+`run_sts_from_nli.sh`).
+
+Part 1 baseline:
+
+```bash
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 10 --lr 1e-5 --batch_size 32 \
+    --use_gpu --seed 11711
+```
+
+Best single-stage model, `tunedC`:
+
+```bash
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 6 --patience 3 --lr 1e-5 --batch_size 32 \
+    --bert_dropout 0.20 --weight_decay 0.05 --freeze_bert_layers 3 \
+    --use_gpu --seed 11711 --run_name tunedC \
+    --sts_dev_out predictions/bert/sts-similarity-dev-output-tunedC.csv \
+    --sts_test_out predictions/bert/sts-similarity-test-output-tunedC.csv
+```
+
+Best overall model, two stages. First train a sentence encoder on natural
+language inference data, then fine-tune that on STS-B:
+
+```bash
+# stage 1: NLI pretraining on SNLI + MultiNLI (942,069 pairs)
+python analysis/2_Semantic_Textual_Similarity/preprocess_nli.py
+python analysis/2_Semantic_Textual_Similarity/nli_pretrain.py \
+    --nli_train data/nli-train.csv --nli_dev data/nli-dev.csv \
+    --filepath models/nli-biencoder.pt \
+    --batch_size 32 --lr 2e-5 --epochs 1 --use_gpu
+
+# stage 2: STS-B fine-tune starting from that encoder
+python multitask_classifier.py \
+    --task sts --option finetune \
+    --epochs 4 --patience 2 --lr 5e-6 --batch_size 32 \
+    --bert_dropout 0.20 --weight_decay 0.05 --warmup_steps 100 \
+    --init_from_checkpoint models/nli-biencoder.pt \
+    --use_gpu --seed 11711 --run_name fromNLI-unfrozen-warmup \
+    --sts_dev_out predictions/bert/sts-similarity-dev-output-fromNLI-unfrozen-warmup.csv \
+    --sts_test_out predictions/bert/sts-similarity-test-output-fromNLI-unfrozen-warmup.csv
+```
+
+The whole analysis suite behind section 2.4 is one command:
+
+```bash
+python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
+```
+
+That runs `lexical_baseline_check.py`, `pooling_geometry_analysis.py`,
+`residualized_probe_analysis.py`, `layer_analysis.py`, and
+`linear_alignment_probe.py` in sequence, writing into `analysis/2_Semantic_Textual_Similarity/diag/` and
+`analysis/2_Semantic_Textual_Similarity/plots/`.
+
+**Prediction files need regenerating before submission.** The files currently
+at `predictions/bert/sts-similarity-dev-output.csv` and the matching test file
+predate every tuned checkpoint, and no `*-tunedC*` or `*-fromNLI*` prediction
+file exists on disk. The submitted predictions do not currently come from our
+best model. Re-running the best checkpoint through `test_model()` with explicit
+output paths fixes this.
+
+## 2.3) Baseline Implementation (Part 01)
+
+The baseline inherits its sentence representation from the starter code
+without questioning it. BERT produces one vector per token, plus a special
+`[CLS]` token at the front, and then applies a small learned transformation to
+that `[CLS]` vector (a dense layer followed by tanh) to produce what BERT calls
+`pooler_output`. That transformation was trained during BERT's original
+pretraining for a completely different job, predicting whether one sentence
+follows another. We inherited it by default, and section 2.4.1 is largely about
+what happens when you check whether that default was a good idea.
+
+| Component | Setting |
+|---|---|
+| Encoder | minBERT `bert-base-uncased`, all layers fine-tuned |
+| Sentence representation | `pooler_output` (`[CLS]` → dense → tanh) |
+| Similarity computation | cosine similarity, rescaled to [0, 5] via `(cos_sim + 1) * 2.5` |
+| Optimizer | AdamW, no weight decay |
+| Learning rate | 1e-5 |
+| Batch size | 32 |
+| Epochs | 10 |
+| Loss | MSE against the gold score |
+| Seed | 11711 |
+
+| Metric | Value |
+|---|---:|
+| Development Pearson | **0.4636** |
+
+No per-epoch curve survives for this run, so we can report the final number
+and nothing about how it got there.
+
+## 2.4) Experiments (Part 02)
+
+**The shape of this section.** What follows is a chain, not a list. Each
+experiment exists because of what the one before it found. We started by
+asking which part of a sentence's representation we should actually be
+comparing. The answer to that made us suspicious that the task might be
+easier than it looks, so we asked how much of it you can solve by just
+counting shared words. That answer was uncomfortable enough that we needed to
+check whether the model knows anything at all beyond word counting. It knows a
+little, but fine-tuning barely adds to it, which raised the question of
+whether fine-tuning is really "learning" or just a mathematical adjustment we
+could get for free. It is not free. So finally we went and looked directly at
+what fine-tuning changes, and that last answer turned out to explain why the
+first two questions came out the way they did. Read it in order and it should
+feel like one investigation.
+
+### 2.4.1) Which part of the sentence should we compare?
+
+BERT gives us one vector per word, but cosine similarity needs a single vector
+per sentence. Turning many vectors into one is called **pooling**, and there is
+more than one sensible way to do it. You can take the special `[CLS]` token's
+vector and ignore the rest. You can average all the word vectors together. You
+can average only the real words and skip the special markers. You can take the
+largest value in each position across all words. The baseline used the first
+option without testing the others.
+
+`pooling_geometry_analysis.py` tests all of them. It sweeps all 12 BERT layers,
+four pooling strategies, and two variants (plain cosine, and cosine after
+subtracting an average vector estimated on training data only), for five model
+conditions we track throughout this section.
+
+Averaging beats `[CLS]` at every single layer for the pretrained model and for
+`tunedC`, and at all but one layer for the other two trained checkpoints. For
+the models that matter, it is not close. At layer 12 on pretrained BERT,
+`[CLS]` reaches Spearman 0.217 against gold, while averaging the real words
+reaches 0.503.
+
+The reason becomes obvious if you stop looking at correlations and look at the
+raw cosine values. On pretrained BERT at layer 12, `[CLS]`-to-`[CLS]` cosine
+across the whole dev set has mean 0.890 with a standard deviation of only
+0.074. Nearly every sentence looks similar to nearly every other sentence, no
+matter what they say. The untrained network is more extreme still: mean 0.984,
+standard deviation 0.008, meaning cosine barely moves at all. When all your
+values are crammed into a narrow band, small real differences get lost.
+Averaging over many varied word vectors spreads things out. One heavily shared
+special token cannot.
+
+![Pooling strategy by layer for tunedC](analysis/2_Semantic_Textual_Similarity/plots/pooling_geometry_tunedC_heatmap.png)
+
+*Each cell is the Spearman correlation with human scores. The top row is
+`[CLS]`, the two middle rows are the two averaging strategies, the bottom row
+is max. Look at the top row against the rows below it: `[CLS]` is the darkest
+band in the picture at essentially every layer, and the gap is widest exactly
+at layers 11 and 12, which is where a model reads out its final answer. The
+right panel is the same thing after mean-centering, which lifts `[CLS]`
+noticeably but never enough to catch the averaging rows.*
+
+Mean-centering, subtracting one global average vector estimated on training
+sentences before taking cosine, helps in most cells but not all. At the exact
+spot the final model reads from, Pearson goes from 0.7356 to 0.7391. Checking
+all 48 layer-by-pooling cells for `tunedC`, centering makes Pearson *worse* in
+9 of them. We flag this because `apply_centering.py`'s own docstring claims
+centering helped in every cell it measured, which was true against an earlier
+checkpoint and is not true against this one.
+
+So the readout choice is worth roughly 0.29 Spearman at layer 12, larger than
+most of the differences we chased later. That raised an uncomfortable question.
+If something as mechanical as *which vectors you average* moves the score this
+much, how much of any readout's apparent success is real understanding, and
+how much is it picking up on something much simpler?
+
+### 2.4.2) How much of this task is just counting shared words?
+
+The cheapest version of that worry is this: maybe similar sentences just share
+more words, and any method that notices shared words looks smart. Before
+trusting a 110-million-parameter model, we should know what a method with no
+parameters at all can do.
+
+`lexical_baseline_check.py` measures exactly that. It takes the two sentences,
+throws away grammar, word order, and meaning entirely, and computes what
+fraction of their words are shared (**Jaccard overlap**, the size of the
+overlap divided by the size of the union). No BERT involved. We compute three
+versions, differing in what gets stripped first.
+
+| Overlap variant | Pearson | Spearman |
+|---|---:|---:|
+| Plain whitespace tokens | 0.555 | 0.552 |
+| Punctuation stripped | 0.576 | 0.576 |
+| **Punctuation and stopwords stripped (content words)** | **0.662** | **0.670** |
+
+Counting shared content words, with no model and no training, gets Spearman
+0.670. That is the number we use as the **lexical floor** for the rest of this
+section. Any BERT readout that does not clear it is doing nothing a word
+counter could not do for free.
+
+The floor is high enough to be genuinely awkward. We checked every layer of
+every checkpoint under the `[CLS]` readout, trained and untrained, and `[CLS]`
+never clears 0.670 anywhere. Not once, in 120 measured cells. The best it
+manages is 0.625, on `tunedC` at layer 12 after mean-centering. A hand-written
+bag-of-words statistic beats every single layer of the baseline's readout, even
+after ten epochs of fine-tuning.
+
+![Layer-wise CLS performance across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/layer_analysis_comparison.png)
+
+*Spearman against gold, using `[CLS]` cosine, layer by layer. The flat blue
+line near 0.43 is a completely untrained network, included as a floor. Notice
+that every trained model dips in the middle layers and only climbs back at
+layers 11 and 12, and that even the highest point on the chart, around 0.60,
+sits below the 0.670 that counting shared words achieves.*
+
+Averaging does eventually clear the floor. `tunedC` at layer 12 with averaging
+reaches Spearman 0.723. But that reframes the entire section: the improvement
+we are proudest of is measured against a bar that a word counter already
+passes, and the baseline never passed it at all.
+
+Which leaves the question we actually care about. Given that word overlap
+explains this much of the benchmark, does the model know anything *beyond* word
+overlap? And how would we tell?
+
+### 2.4.3) Does the model know anything beyond word overlap?
+
+Two problems make that question harder than it sounds.
+
+The first is that the usual way to ask it, training a small classifier (a
+**probe**) on top of frozen BERT vectors to see what information they contain,
+can fool you. A probe with enough parameters can partly fit noise. If a probe
+succeeds, that might mean the representation carries real information, or it
+might just mean the probe was powerful enough to manufacture the answer. So we
+include a **`random_init`** condition, a BERT with completely random weights
+that has never been pretrained or fine-tuned. Whatever a probe extracts from
+random weights is capacity the probe brought with it, not signal the model
+carries. That sets a floor everything else gets compared against.
+
+The second problem is the one from 2.4.2. A probe that scores well might just
+be rediscovering word overlap. So we subtract word overlap out first. We fit a
+word-overlap model on the training data, use it to predict the gold scores,
+and subtract those predictions from gold. What is left over is the part of the
+human judgment that word counting cannot explain. Then we train the probe to
+predict *that* leftover instead of the raw score. This is **residualization**,
+and `residualized_probe_analysis.py` does it for every layer, pooling, and
+checkpoint.
+
+One honest caveat that we state plainly because it changes how the numbers
+should be read: this is an **upper bound** on non-lexical signal, not a
+measurement of it. The overlap model we subtract is a single weak feature, so
+any lexical pattern it fails to catch survives into the leftover and gets
+counted as "non-lexical" when it is not. The real non-lexical signal is
+somewhere below these numbers.
+
+At layer 12, averaging over content words:
+
+| Condition | Residual probe Spearman | What it represents |
+|---|---:|---|
+| `random_init` | 0.200 | probe capacity, no real signal |
+| `pretrained` | 0.361 | what BERT's pretraining bought |
+| `part1` | 0.364 | baseline after STS-B fine-tuning |
+| `meanpool` | 0.305 | unregularized mean-pooling run |
+| `tunedC` | 0.384 | best single-stage model |
+
+Read the gaps rather than the values. Going from random weights to pretrained
+BERT is +0.161. Going from pretrained BERT to six epochs of STS-B fine-tuning
+is +0.023. Pretraining accounts for about 87% of everything above the floor.
+Fine-tuning, the part we spent all our compute on, accounts for the rest.
+
+Then we checked whether that +0.023 is real at all. `residual_bootstrap.py`
+resamples the dev set 10,000 times, recomputing every condition on the same
+resampled examples each time so the comparison stays paired, and reports a 95%
+confidence interval on each difference. An interval that contains zero means we
+cannot distinguish the difference from noise.
+
+| Contrast | Difference | 95% CI | Verdict |
+|---|---:|---|---|
+| `tunedC` − `pretrained` | +0.023 | [−0.022, +0.068] | not distinguishable |
+| `part1` − `pretrained` | +0.003 | [−0.035, +0.040] | not distinguishable |
+| `meanpool` − `pretrained` | −0.056 | [−0.099, −0.013] | **real** (a decrease) |
+| `random_init` − `pretrained` | −0.161 | [−0.216, −0.108] | **real** |
+
+The two intervals that exclude zero are pretraining doing something, and the
+unregularized `meanpool` run getting measurably *worse* than the pretrained
+model it started from. Fine-tuning's contribution does not clear zero. We are
+not allowed to say "fine-tuning adds a small amount of extra understanding."
+The honest sentence is "at this sample size, we cannot detect that fine-tuning
+adds any."
+
+![Residual probe across checkpoints](analysis/2_Semantic_Textual_Similarity/plots/residual_probe_comparison_mean_no_special.png)
+
+*Non-lexical signal by layer for all five conditions. The bottom line is the
+untrained floor and sits far below everything else, which is pretraining
+showing up clearly. But the other four lines sit almost on top of each other
+at nearly every layer. That bunching is the finding: fine-tuning does not
+separate itself from the pretrained model it started from.*
+
+![Paired bootstrap confidence intervals](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci.png)
+
+*Left panel is the residual probe, right panel is how strongly each model's
+cosine tracks word overlap. In the left panel the error bars for pretrained,
+part1 and tunedC overlap heavily. In the right panel the pretrained point sits
+clearly below all three fine-tuned points with visible daylight between them.
+Same models, same dev set, same bootstrap. One effect is there and one is not.*
+
+That asymmetry is what drove the next two experiments. If fine-tuning is not
+adding new understanding, but it clearly improves the score by a lot, from
+0.464 to 0.736, then something else is going on. The cheapest explanation
+would be that fine-tuning is not really learning anything, just correcting the
+geometry of a representation that already had the answer in it. If that were
+true, we should be able to get the same gain without training at all.
+
+### 2.4.4) Could a simple mathematical fix have replaced training?
+
+Here is the narrow, fair version of that test. Take the pretrained model,
+frozen, and never train it. Fit one matrix `W` that gets applied to each
+sentence vector on its way out, then compute plain `cos(Wu, Wv)`, the exact
+same functional form the real model uses. If a single linear adjustment on
+frozen features can reach fine-tuned performance, then fine-tuning was never
+doing anything a cheap post-processing step could not.
+
+`linear_alignment_probe.py` runs this. We start `W` at the identity matrix, the
+"change nothing" setting, so the fit can never do worse than plain cosine on
+the data used to pick it, and we track whether `W` ever moves away from that
+starting point.
+
+| Checkpoint | Plain cosine | After fitting `W` | Score on the data `W` was fit on |
+|---|---:|---:|---:|
+| `random_init` | 0.430 | 0.430 (`W` never moved) | 0.464 |
+| `pretrained` | 0.484 | 0.484 (`W` never moved) | 0.529 |
+| `part1` | 0.600 | 0.488 | 0.945 |
+| `meanpool` | 0.668 | 0.647 | 0.946 |
+| `tunedC` | 0.720 | 0.669 | 0.968 |
+
+The answer is no, twice over.
+
+On the pretrained model, `W` never moved at all. Given 300 epochs at a
+generous learning rate, the optimizer could not find any linear adjustment
+that beat doing nothing, and aligned cosine stays at 0.484, nowhere near
+`tunedC`'s 0.720. Whatever fine-tuning does is not a linear transformation of
+the frozen pretrained features.
+
+On the already fine-tuned models, `W` does move, and it moves in the wrong
+direction. Every fine-tuned checkpoint scores *worse* after fitting `W` than
+before. The last column shows why: `tunedC` scores 0.968 on the data the matrix
+was fit on and 0.669 on held-out data. A 768-by-768 matrix has 590,000
+parameters and it was fit on about 5,150 pairs, so it memorized that particular
+split instead of learning anything general.
+
+So fine-tuning is not a readout problem, and it is not a geometry problem that
+post-processing can solve. It is changing something inside the network. The
+only thing left to do was look at what.
+
+### 2.4.5) So what does fine-tuning actually change?
+
+We already have the tool for this from 2.4.2. Instead of asking how well each
+layer's cosine tracks the *human scores*, ask how well it tracks *word
+overlap*. Do that layer by layer, and compare the pretrained model against the
+fine-tuned ones.
+
+Pretrained BERT sheds word overlap as you go up. Its correlation with
+content-word overlap falls steadily from 0.798 at layer 1 to 0.650 at layer
+12. That is the textbook picture of a network getting more abstract with
+depth, and it is exactly what you would hope for.
+
+Fine-tuning on STS-B reverses that, in the upper half of the network, in every
+fine-tuned checkpoint we have.
+
+| Layer | `pretrained` | `part1` | `meanpool` | `tunedC` |
+|---:|---:|---:|---:|---:|
+| 1 | 0.798 | 0.799 | 0.799 | 0.798 |
+| 4 | 0.711 | 0.725 | 0.723 | 0.713 |
+| 8 | 0.680 | 0.742 | 0.755 | 0.734 |
+| 10 | 0.659 | 0.734 | 0.732 | 0.738 |
+| 11 | 0.653 | 0.724 | 0.727 | 0.724 |
+| 12 | 0.650 | 0.713 | 0.713 | 0.705 |
+
+Read down the layer column first. The pretrained model drops from 0.798 to
+0.650, a steady move away from surface word matching. Now read across rows 8
+through 12. The three fine-tuned models sit 0.06 to 0.08 *above* pretrained in
+exactly those layers, and they agree with each other closely despite differing
+in pooling strategy, epoch count, and regularization. Three independently
+trained models pushing the same layers back toward word matching is a property
+of what the STS-B objective rewards, not an accident of one hyperparameter
+choice.
+
+Unlike the residual probe gap in 2.4.3, this one is statistically solid. The
+same paired bootstrap gives `tunedC` minus `pretrained` as +0.055 with a 95%
+interval of [+0.026, +0.085], `part1` at +0.063 [+0.038, +0.088], and
+`meanpool` at +0.063 [+0.034, +0.092]. None of those come near zero.
+
+![Fine-tuning re-lexicalizes the upper layers](analysis/2_Semantic_Textual_Similarity/plots/relexicalization.png)
+
+*Two panels, same models, same pooling. On the left, how strongly each layer's
+cosine tracks word overlap. The dashed blue pretrained line slopes downward
+from layer 4 onward while all three fine-tuned lines stay flat and high, and
+the gap between them opens up steadily from layer 8 to layer 12. The grey line
+at the bottom is an untrained network, showing that about 0.60 of the overlap
+correlation is free and structural, so the real range in play is only 0.60 to
+0.80 and the gap that opens is a large fraction of it. On the right, the
+non-lexical signal from 2.4.3, where the same four lines stay tangled together
+at every layer. Fine-tuning moves the left panel and leaves the right panel
+alone.*
+
+This closes the loop on the two earlier findings.
+
+It explains **2.4.2**, why the word-overlap floor was so hard to beat. The
+benchmark rewards word overlap, and fine-tuning obliges by leaning further
+into it. The floor is high because the task is largely a word-overlap task,
+and our training procedure makes the model more of a word-overlap detector,
+not less.
+
+It also explains **2.4.1**, why the readout choice mattered so much. If the
+useful signal in the upper layers is largely lexical, spread across all the
+word vectors, then a pooling strategy that reads all of them will find it and
+one that reads a single summary token will not. `[CLS]` was not merely a
+suboptimal choice. It was structurally the wrong place to look for the kind of
+information these layers actually carry.
+
+### 2.4.6) Final single-stage model
+
+Before landing on a final configuration we found and fixed a real bug in the
+regularization.
+
+`--hidden_dropout_prob` was only reaching a dropout layer we had added on top
+of BERT for the classifier heads. It never reached BERT's own internal
+transformer blocks, which read their dropout rate from the pretrained config
+and quietly default to 0.1 no matter what the command line says. For STS this
+was worse than it sounds, because `predict_similarity` goes straight from
+pooling to cosine with no dropout layer anywhere in between. The model was
+training essentially unregularized regardless of what we passed. We added a
+separate `--bert_dropout` argument that gets passed into
+`BertModel.from_pretrained` so it actually takes effect.
+
+That mattered because the unregularized mean-pooling run overfit badly. It
+peaked at dev Pearson 0.681 on epoch 2 and fell to 0.540 by epoch 10, while its
+training correlation climbed to 0.943. With dropout reaching the encoder, plus
+weight decay (which the earlier run also silently lacked, making AdamW behave
+as plain Adam) and early stopping, we swept three configurations.
+
+| Config | `bert_dropout` | `weight_decay` | frozen layers | Dev Pearson | Dev Spearman |
+|---|---:|---:|---:|---:|---:|
+| `part1` (baseline, `pooler_output`) | none | none | 0 | 0.4636 | not recorded |
+| `meanpool` (unregularized) | none | none | 0 | 0.681 | not recorded |
+| `tunedA` | 0.15 | 0.01 | 0 | 0.6956 | 0.6876 |
+| `tunedB` | 0.10 | 0.01 | 6 | 0.6722 | 0.6634 |
+| **`tunedC`** | **0.20** | **0.05** | **3** | **0.7356** | **0.7201** |
+
+`tunedB` freezes half the network and lands below `tunedA`, which freezes
+nothing, so freezing aggressively costs more than it saves. `tunedC` uses
+stronger dropout, stronger weight decay, and a light three-layer freeze chosen
+directly from 2.4.5's finding that the bottom layers barely move under STS
+fine-tuning anyway. That combination wins.
+
+`tunedC` at Spearman 0.7201 is the first configuration in this project to
+clear the word-overlap floor of 0.670 by a real margin. Neither the baseline
+nor the unregularized run managed it. Post-hoc mean-centering adds a further
+0.0035 Pearson on top, to 0.7391.
+
+**How much of that is the configuration and how much is luck?** We retrained
+`tunedC` under two more seeds, changing nothing else, and scored all three with
+`compare_seeds.py`.
+
+| Seed | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| 11711 (the number quoted above) | 0.7356 | 0.7201 |
+| 2026 | 0.7339 | 0.7217 |
+| 42 | 0.7121 | 0.7014 |
+| **mean** | **0.7272** | **0.7144** |
+| spread (max − min) | 0.0235 | 0.0203 |
+
+This is worth being blunt about. The 0.7356 we have been quoting is the best of
+three seeds, and the honest average for this configuration is 0.7272. The
+spread across seeds, 0.024 Pearson, is wider than several of the differences
+this section has been treating as findings. It does not threaten the big ones:
+the gap from the baseline's 0.4636, or from `tunedA`'s 0.6956, is far outside
+seed noise. It does mean that the ordering of `tunedA` against `tunedB`, which
+differ by 0.023, is inside it and should not be read as settled.
+
+Section 2.4.7 has the same table for the two-stage model, and the comparison
+between them turns out to be more interesting than either number alone.
+
+**Does more probe signal make a better model?** 2.4.5 found that layer 11
+carries more non-lexical signal than layer 12 (Spearman 0.405 against 0.384 for
+`tunedC`), which raises an obvious question: if layer 11 is the better
+representation, should the model read its answer from there instead? We trained
+that version, `--readout_layer 11`, same config and same seed as `tunedC`.
+
+| Readout | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| Layer 12 (`tunedC`) | 0.7356 | 0.7201 |
+| Layer 11 (`tunedC_L11`) | 0.7104 | 0.6966 |
+
+The answer is no. Reading from layer 11 costs 0.025 Pearson at a matched seed,
+which is twice the seed-to-seed spread, so it is probably a real regression
+rather than noise, though with one seed each we would not push that further.
+The useful lesson is that a probe measuring what a frozen representation
+*contains* does not predict what a trained readout can *use*. Layer 12 gets
+directly optimized by the loss; layer 11 only gets shaped indirectly, and the
+extra signal a probe finds there is apparently not in a form the cosine readout
+can exploit.
+
+### 2.4.7) Two-stage training: NLI pretraining
+
+Everything above says the same thing from different angles: 5,719 STS-B pairs
+is not much to learn semantics from, and the model responds by leaning on word
+overlap instead. The obvious response is to give it more data. Not more STS
+data, which does not exist, but data for a related task where knowing what
+sentences mean actually helps.
+
+**Natural language inference** is that task. Given two sentences, decide
+whether the first implies the second, contradicts it, or neither. Deciding
+that requires actually reading both sentences, and word overlap will not carry
+you: "a man is playing guitar" and "a man is not playing guitar" share almost
+every word and are direct contradictions. We combined SNLI and MultiNLI into
+942,069 training pairs, about 165 times the size of STS-B.
+
+`nli_pretrain.py` trains a **bi-encoder** on this, meaning each sentence is
+encoded separately, exactly as the STS model does it, rather than being joined
+into one sequence. A joined model would score higher on the inference task
+itself but would produce no reusable sentence vector, and the sentence vector
+is the entire point. One epoch reached 79.31% accuracy on held-out inference
+data. Then we discarded the inference classifier and kept only the encoder, and
+fine-tuned it on STS-B.
+
+The first attempt reused `tunedC`'s recipe unchanged, and it lost.
+
+| Run | Starting point | Recipe | Dev Pearson | Dev Spearman |
+|---|---|---|---:|---:|
+| `tunedC` | plain BERT | lr 1e-5, 6 epochs, freeze 3 | 0.7356 | 0.7201 |
+| `fromNLI-tunedC` | NLI encoder | same as `tunedC` | 0.7144 | 0.7198 |
+
+Starting from a better encoder made the result worse, which was worth
+understanding rather than abandoning. `tunedC`'s recipe was tuned for a
+starting point that had never been trained on a sentence-level task, and three
+of its choices actively work against a warm start. Freezing the bottom three
+layers was justified in 2.4.6 by those layers barely moving under STS
+fine-tuning *from plain BERT*, which is not true of an encoder that already
+moved once. A learning rate of 1e-5 across 6 epochs is a large step budget
+applied to weights we wanted to preserve. And the very first optimizer step
+lands at full learning rate on a representation trained for a different
+objective.
+
+So we changed four things at once: dropped the freezing, halved the learning
+rate to 5e-6, cut to 4 epochs with tighter early stopping (matching the 2 to 4
+epochs Reimers and Gurevych use for the STS regression stage), and added 100
+steps of **warmup**, meaning the learning rate ramps up from zero over roughly
+the first half epoch instead of starting at full size. Warmup required a small
+addition to `multitask_classifier.py`, a `--warmup_steps` flag that defaults to
+0 so every earlier run is unaffected.
+
+| Run | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| `tunedC` (best single-stage, mean-centered) | 0.7391 | 0.7238 |
+| `fromNLI-tunedC` (NLI + unchanged recipe) | 0.7144 | 0.7198 |
+| **`fromNLI-unfrozen-warmup`** | **0.7432** | **0.7457** |
+
+This is our best model. It beats `tunedC` by 0.004 Pearson and by 0.022
+Spearman, and Spearman is the metric we said in 2.1 we care about more. Worth
+noting: mean-centering, which helped every single-stage model, *hurts* this one
+by 0.009 Pearson, so the pipeline correctly keeps the uncentered predictions.
+An encoder trained on a million sentence pairs apparently does not have the
+same geometric distortion that centering was correcting for.
+
+We repeated the run under two more seeds. It also peaked at epoch 1 and
+early-stopped at epoch 3, which says the model is essentially finished after a
+single pass over the 5,719 STS-B pairs. That is consistent with the rest of
+this section: the NLI encoder arrives already most of the way there, and STS-B
+fine-tuning is a short correction rather than the place the learning happens.
+
+| Seed | Dev Pearson | Dev Spearman |
+|---|---:|---:|
+| 11711 | 0.7432 | 0.7457 |
+| 2026 | 0.7436 | 0.7460 |
+| 42 | 0.7388 | 0.7411 |
+| **mean** | **0.7419** | **0.7443** |
+| spread (max − min) | 0.0048 | 0.0049 |
+
+Put that beside the same table for `tunedC` in 2.4.6 and a second finding
+falls out, one we were not looking for. The two-stage model does not only score
+higher, it is **about five times more stable across seeds**: a standard
+deviation of 0.0027 against `tunedC`'s 0.0131, and a spread of 0.005 against
+0.024. Starting from an encoder that already knows something about sentence
+meaning makes the outcome much less dependent on which random draw you got.
+
+It also changes the size of the improvement. Comparing best seeds flatters
+`tunedC`, whose 0.7356 was its luckiest of three. Comparing means, which is the
+fairer test, the gap widens:
+
+| | `tunedC` | `fromNLI` | Gap |
+|---|---:|---:|---:|
+| Mean dev Pearson over 3 seeds | 0.7272 | 0.7419 | +0.0147 |
+| Mean dev Spearman over 3 seeds | 0.7144 | 0.7443 | **+0.0299** |
+
+**And this is the run where the probe finally moves.** Everything in 2.4.3
+said fine-tuning from plain BERT adds no detectable non-lexical signal. We put
+the two-stage model through the identical residual probe and the identical
+paired bootstrap, this time with `tunedC` as the baseline instead of
+`pretrained`.
+
+| Measurement at layer 12 | `tunedC` | `fromNLI` | Difference | 95% CI | Verdict |
+|---|---:|---:|---:|---|---|
+| Non-lexical signal (residual probe) | 0.384 | **0.463** | +0.078 | [+0.038, +0.119] | **real** |
+| Reliance on word overlap | 0.705 | 0.687 | −0.018 | [−0.044, +0.010] | not distinguishable |
+
+This is the first intervention in the whole project that adds non-lexical
+signal we can actually detect. For scale, six epochs of STS-B fine-tuning on
+plain BERT bought +0.023 and could not clear zero. NLI pretraining buys +0.078
+over that same fine-tuned model, more than three times as much, with an
+interval nowhere near zero. It does this without pushing the model further
+toward word matching, and the second row drifts slightly in the good direction
+rather than the bad one, though not by enough to claim.
+
+The gap holds across the upper half of the network rather than appearing only
+at the readout layer. At layers 10, 11 and 12 the residual probe reads 0.433,
+0.466 and 0.463 for `fromNLI` against 0.395, 0.405 and 0.384 for `tunedC`.
+
+![Paired bootstrap, two-stage model against tunedC](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png)
+
+*Left panel is non-lexical signal, right panel is reliance on word overlap,
+both at layer 12 with 10,000 paired resamples. On the left the two error bars
+barely overlap and `fromNLI` sits clearly above, which is the whole finding.
+On the right they overlap almost completely, meaning the extra signal did not
+come at the cost of leaning harder on shared words.*
+
+So the answer to the question 2.4.3 raised, whether anything can add real
+understanding rather than just re-weighting word overlap, is yes, and the thing
+that does it is more data from a task where word overlap does not work.
+
+**The control run.** Four things changed at once between `tunedC` and the
+two-stage model: the starting checkpoint, the freezing, the learning rate, and
+the warmup. So the obvious objection is that the gentler recipe did the work
+and the NLI data was incidental. We tested that directly by running the new
+recipe with the NLI checkpoint taken away and nothing else altered, no
+`--init_from_checkpoint`, starting from vanilla BERT.
+
+| Run | Starting point | Recipe | Dev Pearson | Dev Spearman |
+|---|---|---|---:|---:|
+| `tunedC` (mean-centered) | plain BERT | old, lr 1e-5, 6 epochs, freeze 3 | 0.7391 | 0.7238 |
+| **`control-newrecipe`** (mean-centered) | **plain BERT** | **new, lr 5e-6, 4 epochs, warmup** | **0.7070** | **0.6861** |
+| `fromNLI-unfrozen-warmup` | NLI encoder | new | **0.7432** | **0.7457** |
+
+The objection does not survive. The new recipe applied to plain BERT scores
+0.7070, which is not only far below the two-stage model's 0.7432 but 0.032
+*below* `tunedC`, the model it was meant to improve on. The gentler recipe on
+its own makes things worse, which makes sense: fewer epochs at half the
+learning rate undertrains a network that has never seen a sentence-level task,
+whereas the same restraint is exactly right for one that has. The recipe and
+the checkpoint are not two independent contributions, they only work together.
+
+So the improvement in this section is attributable to the NLI pretraining, and
+the caveat this subsection used to carry is resolved. What remains is narrower:
+we did not sweep the recipe for either starting point, so neither the old nor
+the new recipe is necessarily the best available for its own checkpoint.
+
+## 2.5) Results
+
+| **Semantic Textual Similarity (STS-B)** | **Dev Pearson** | **Dev Spearman** |
+|---|---:|---:|
+| Counting shared content words (no model) | 0.662 | 0.670 |
+| Baseline Part 01 (`pooler_output`) | 0.4636 | not recorded |
+| Improvement 1 — mean pooling, unregularized | 0.681 | not recorded |
+| Improvement 2 — `tunedA`, dropout reaching the encoder | 0.6956 | 0.6876 |
+| Improvement 3 — `tunedB`, heavier freezing | 0.6722 | 0.6634 |
+| Improvement 4 — `tunedC`, tuned regularization | 0.7356 | 0.7201 |
+| Improvement 5 — `tunedC` + mean-centering | 0.7391 | 0.7238 |
+| Improvement 6 — NLI pretraining, `tunedC` recipe | 0.7144 | 0.7198 |
+| Control — new recipe, no NLI pretraining | 0.7070 | 0.6861 |
+| **Improvement 7 — NLI pretraining + adjusted recipe** | **0.7432** | **0.7457** |
+
+The word-counting row is at the top on purpose. It is not a model, it is the
+bar, and the first four rows do not clear it. The control row is the second one
+to read carefully: it is the new recipe without the NLI encoder, and it is
+worse than what it was meant to improve on, which is what rules out the recipe
+as the source of the gain.
+
+Single-seed numbers overstate precision, so the two configurations we replicated
+are better compared as means over three seeds:
+
+| Configuration | Mean Pearson | Mean Spearman | Seed spread (Pearson) |
+|---|---:|---:|---:|
+| `tunedC` | 0.7272 | 0.7144 | 0.0235 |
+| **`fromNLI-unfrozen-warmup`** | **0.7419** | **0.7443** | **0.0048** |
+
+And dev score is not the only axis. Measured by how much non-lexical signal the
+representation carries, `tunedC` is not distinguishable from plain pretrained
+BERT, while the two-stage model is clearly above both:
+
+| | Non-lexical signal (layer 12) | Distinguishable from its own starting point? |
+|---|---:|---|
+| `pretrained` | 0.361 | n/a |
+| `tunedC` | 0.384 | no, CI [−0.022, +0.068] |
+| **`fromNLI`** | **0.463** | yes, CI [+0.038, +0.119] |
+
+## 2.6) Analysis
+
+**The central finding, stated plainly: most of what looks like understanding
+on this benchmark is detecting shared words, and fine-tuning on STS-B alone
+improves the score mostly by making the model rely on shared words more, not
+by teaching it something new about meaning. Fixing that took more data from a
+different task, and when we did that, the model's understanding measurably
+improved for the first time.**
+
+The first half of that is what the middle of this section establishes. A word
+counter with no parameters reaches Spearman 0.670, which beats every layer of
+the baseline's readout we ever measured, trained or not. The extra non-lexical
+signal STS-B fine-tuning adds is +0.023, and a bootstrap over 10,000 resamples
+cannot distinguish it from zero. The amount that same fine-tuning increases the
+model's reliance on word overlap is +0.055, and that one clears zero
+comfortably. Of those two effects, only the unflattering one had statistical
+support.
+
+The second half is 2.4.7. Pretraining on 942,069 inference pairs, a task where
+word overlap actively misleads, raises the non-lexical signal by +0.078 over
+`tunedC` with a confidence interval of [+0.038, +0.119], while leaving reliance
+on word overlap statistically unchanged. That is more than three times the
+effect STS-B fine-tuning failed to produce, and it is the one intervention in
+this project that moved the measurement we actually care about. The diagnosis
+and the fix line up: if the model leans on word matching because 5,719 pairs is
+too little to learn meaning from, then supplying a task where word matching
+does not work is the intervention that addresses the cause.
+
+The control run is what lets us say "NLI pretraining did this" rather than
+"something in that run did this." The same recipe without the NLI encoder
+reaches 0.7070, worse than the `tunedC` it was meant to improve on, so the
+recipe change cannot be the explanation. And the seed replicates add a
+consequence we did not anticipate: the two-stage model's seed spread is 0.005
+Pearson against `tunedC`'s 0.024. More pretraining data did not only raise the
+average, it made the result roughly five times less dependent on the random
+draw, which for a 5,719-pair training set is arguably the more practical
+benefit of the two.
+
+**What is solid.** The pooling result is not close and does not need
+statistics. The re-lexicalization pattern shows up in three independently
+trained checkpoints that differ in pooling, epochs, and regularization, and
+every one of its bootstrap intervals excludes zero. The linear alignment
+result is clean in both directions: a linear map cannot lift frozen pretrained
+features to fine-tuned performance, and adding one on top of fine-tuned
+features makes things worse. The two-stage probe gain is the best-supported
+positive result here, holding across layers 10 to 12 rather than at a single
+readout point, and its dev score replicates across two seeds to within 0.0004.
+
+**What is not settled.** The residualization is an upper bound rather than a
+measurement, so "no detectable extra signal" means "not more than a small
+amount, and we could not confirm even that much at this sample size," not
+"provably zero." That cuts both ways: it also means the +0.078 gain is an upper
+bound on what NLI pretraining added, not an exact figure. We never swept the
+recipe for either starting point, so neither is necessarily optimal for its own
+checkpoint, and the control only rules the recipe out as the *source* of the
+gain rather than establishing that our recipe was the right one.
+
+The seed work resolved one worry and created another. `tunedC` and the
+two-stage model are now three-seed results, but every other row in 2.4.6 is
+still a single seed, and `tunedC`'s own spread of 0.024 Pearson is wider than
+the 0.023 separating `tunedA` from `tunedB`. That ordering should be read as
+unresolved rather than as a finding. The probe and bootstrap analyses in 2.4.3
+through 2.4.5 all ran against the seed-11711 checkpoints only, and since that
+seed turned out to be `tunedC`'s luckiest of three, those numbers describe a
+slightly better-than-average model than the configuration typically produces.
+Finally, every bootstrap here resamples dev examples with the probes held
+fixed, so none of them capture variance from refitting a probe or retraining a
+model. The seed tables are the closest we get to that second kind of variance,
+and they cover two configurations out of seven.
+
+**Where this sits in the literature.** WhiteningBERT (Huang et al., 2021)
+found the same thing we found in 2.4.1, that cheap post-processing on frozen
+embeddings recovers much of what supervised fine-tuning is normally used for.
+The difference is that they never trained on labeled data and we did, so our
+2.4.4 result adds something to theirs: we can say that the post-processing
+route and the fine-tuning route are not interchangeable, because a linear map
+on frozen features provably fails to reach where fine-tuning gets. Mosbach et
+al. (2020) probed several models before and after fine-tuning on a different
+set of tasks and report that fine-tuning improves probing accuracy beyond what
+a good pooling choice already gives in only a small minority of cases. Our
+result has the same shape, with word overlap explicitly controlled for, which
+their setup did not do. Ethayarajh (2019) documented the anisotropy we ran into
+directly in 2.4.1, the finding that contextual embeddings occupy a narrow cone
+so almost everything looks similar to everything else, which is why `[CLS]`
+cosine has a standard deviation of 0.074 in our measurements. Hewitt and Liang
+(2019) are the reason `random_init` is in every table here rather than being
+assumed away.
+
+There is one place our result goes beyond both of those papers. Mosbach et al.
+and WhiteningBERT both examine what fine-tuning fails to add. We measured the
+same failure, then found a training change that fixes it and confirmed the fix
+with the same instrument that detected the problem. The residual probe reports
+no detectable gain for STS-B fine-tuning and a clearly detectable one for NLI
+pretraining, which is a useful property for a diagnostic: it is not simply
+insensitive, it distinguishes between two interventions that look similar from
+the outside and differ underneath.
+
+## 2.7) Future Work
+
+These are things we identified and did not finish, in rough order of how much
+we want them.
+
+- **Seed-replicate the rest of the ablation.** `tunedC` and the two-stage model
+  now have three seeds each, but `tunedA`, `tunedB`, `meanpool` and the control
+  are still single runs. Since `tunedC`'s spread turned out to be 0.024
+  Pearson, wider than the 0.023 between `tunedA` and `tunedB`, that comparison
+  cannot be called either way until those have replicates too.
+- **Redo the probe analyses on more than one seed.** Everything in 2.4.3
+  through 2.4.5 ran against seed-11711 checkpoints, and seed 11711 was
+  `tunedC`'s best of three. The conclusions are unlikely to flip, since the
+  effects there are much larger than the seed spread, but they currently
+  describe one draw rather than the configuration.
+- **Extend the bootstrap to every reported number**, not just the residual
+  probe and the overlap correlation. The ablation table in 2.4.6 has no
+  confidence intervals at all.
+- **Whitening instead of mean-centering.** Mean-centering fixes the average of
+  the embedding distribution but leaves its shape alone, and it stopped helping
+  entirely once we moved to the NLI-pretrained encoder. Whitening addresses the
+  shape too and is reported to be worth substantially more on STS benchmarks.
+  It needs no retraining, only an extension of `apply_centering.py`.
+- **A contrastive objective for the NLI stage.** We trained the NLI encoder as
+  a three-way classifier. The sentence-embedding literature has largely moved
+  to a contrastive objective for this exact stage, where entailment pairs are
+  pulled together and everything else in the batch is pushed apart, and reports
+  it produces meaningfully better sentence vectors than the classifier setup we
+  used.
+- **Test whether any of this is specific to BERT.** Running the same analysis
+  pipeline on a model pretrained differently, RoBERTa being the obvious choice,
+  would tell us whether re-lexicalization is a fact about fine-tuning on STS-B
+  or a fact about BERT.
+- **Look at attention directly.** We measured what changes in the output
+  representations. We never looked at whether fine-tuning changes which words
+  the model attends to, which would be a more direct account of the same
+  phenomenon.
+- **Build an adversarial evaluation set.** Everything here is measured on a
+  benchmark where word overlap gets you to 0.670. A test set built to defeat
+  word matching, high overlap with low similarity and the reverse, would show
+  whether our improvements survive when the shortcut is removed. The QQP
+  section of this project did exactly this with PAWS and found it changed the
+  picture completely, which is the strongest argument for doing it here.
+
+## 2.8) References
+
+- Reimers, N. and Gurevych, I. (2019). [Sentence-BERT: Sentence Embeddings
+  using Siamese BERT-Networks](https://aclanthology.org/D19-1410/). *EMNLP
+  2019*.
+- Huang, J., Tang, D., Zhong, W., Lu, S., Shou, L., Gong, M., Jiang, D., and
+  Duan, N. (2021). [WhiteningBERT: An Easy Unsupervised Sentence Embedding
+  Approach](https://aclanthology.org/2021.findings-emnlp.23/). *Findings of
+  EMNLP 2021*.
+- Mosbach, M., Khokhlova, A., Hedderich, M. A., and Klakow, D. (2020). [On the
+  Interplay Between Fine-tuning and Sentence-Level Probing for Linguistic
+  Knowledge in Pre-Trained Transformers](https://aclanthology.org/2020.blackboxnlp-1.7/).
+  *BlackboxNLP 2020*, pages 68-82.
+- Hewitt, J. and Liang, P. (2019). [Designing and Interpreting Probes with
+  Control Tasks](https://aclanthology.org/D19-1275/). *EMNLP 2019*.
+- Ethayarajh, K. (2019). [How Contextual are Contextualized Word
+  Representations? Comparing the Geometry of BERT, ELMo, and GPT-2
+  Embeddings](https://aclanthology.org/D19-1006/). *EMNLP 2019*.
+- He, R., Zha, S., and Wang, M. (2019). [Reducing BERT Pre-Training Time from 3
+  Days to 76 Minutes](https://arxiv.org/abs/1904.00962). (Warmup and large-batch
+  fine-tuning stability.)
+- Bowman, S. R., Angeli, G., Potts, C., and Manning, C. D. (2015). [A Large
+  Annotated Corpus for Learning Natural Language Inference](https://aclanthology.org/D15-1075/).
+  *EMNLP 2015*. (SNLI.)
+- Williams, A., Nangia, N., and Bowman, S. R. (2018). [A Broad-Coverage
+  Challenge Corpus for Sentence Understanding through
+  Inference](https://aclanthology.org/N18-1101/). *NAACL 2018*. (MultiNLI.)
+- Young, P., Lai, A., Hodosh, M., and Hockenmaier, J. (2014). [From Image
+  Descriptions to Visual Denotations: New Similarity Metrics for Semantic
+  Inference over Event Descriptions](https://aclanthology.org/Q14-1006/).
+  *Transactions of the Association for Computational Linguistics* 2: 67-78.
+  (Flickr30k, CC BY-SA -- source of SNLI's premise sentences, cited separately
+  per SNLI's own attribution requirement.)
+
+
 # 3) Quora Paraphrase Detection (QQP)
 
 ## 3.1) Task Description
@@ -478,25 +1405,31 @@ python multitask_classifier.py \
   --local_files_only
 ```
 
+This runs on the default `--engine legacy`, the original training loop shared
+with the SST, STS and ETPC tasks. The Part 2 work uses a second engine, which
+the launchers below select with `--engine v2`; only that engine reads the
+augmentation, regularisation and scheduling flags.
+
 The Part 2 experiments are driven by two launchers, each taking an experiment
 name and a seed and printing the exact hyperparameters it uses:
 
 ```bash
-bash scripts/qqp/download_paws_wiki.sh          # external data, once
+bash scripts/3_Quora_Paraphrase_Detection/download_paws_wiki.sh          # external data, once
 
-sbatch scripts/qqp/train_architecture.sh e1b    # cross-encoder control
-sbatch scripts/qqp/train_experiments.sh e3     11711   # swap augmentation
-sbatch scripts/qqp/train_experiments.sh rd05   11711   # swap + R-Drop
-sbatch scripts/qqp/train_experiments.sh paws10 11711   # swap + 10% PAWS replay
-sbatch scripts/qqp/train_experiments.sh paws20 11711   # swap + 20% PAWS replay
+sbatch scripts/3_Quora_Paraphrase_Detection/train_architecture.sh e1b    # cross-encoder control
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh e3     11711   # swap augmentation
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh rd05   11711   # swap + R-Drop
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws10 11711   # swap + 10% PAWS replay
+sbatch scripts/3_Quora_Paraphrase_Detection/train_experiments.sh paws20 11711   # swap + 20% PAWS replay
 
-sbatch scripts/qqp/run_diagnostics.sh rd05 paws10 paws20
-sbatch scripts/qqp/run_final_inference.sh plain         # submitted predictions
+sbatch scripts/3_Quora_Paraphrase_Detection/run_diagnostics.sh rd05 paws10 paws20
+sbatch scripts/3_Quora_Paraphrase_Detection/run_final_inference.sh plain         # submitted predictions
 ```
 
 The default random seed is 11711. Every number below is reproduced from the
-tracked JSON reports in `analysis/diag/qqp/`, and
-`tests/test_reported_numbers.py` fails if any table in this README disagrees
+tracked JSON reports in `analysis/3_Quora_Paraphrase_Detection/diag/`, and
+`tests/3_Quora_Paraphrase_Detection/test_reported_numbers.py` fails if any
+table in this README disagrees
 with them.
 
 ## 3.3) Baseline Implementation (Part 01)
@@ -727,10 +1660,16 @@ number above answers a specific question. The parameters that *were* varied:
 score, not an unbiased estimate. The unbiased estimate of the same procedure is
 0.898.
 
+**Released weights.** The best single model of this study, the swap + R-Drop
+cross-encoder at 0.895, is published at
+[`minbert-qqp-crossencoder-rdrop`](https://huggingface.co/MahmoudMohamed/minbert-qqp-crossencoder-rdrop). Note that it is one member of the
+submitted ensemble, not the ensemble itself, so it scores 0.895 rather than
+0.898.
+
 The submitted test predictions in
 `predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
 ensemble. The full report, including the per-experiment protocol and the
-diagnostics, is in [`docs/task-qqp.md`](docs/task-qqp.md).
+diagnostics, is in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md).
 
 ## 3.7) Visualizations
 
@@ -797,7 +1736,7 @@ pairs to training halves that. This is a defect that development accuracy alone
 never surfaces.
 
 **Limitations.** The R-Drop and PAWS screens are single-seed, and the seed table
-in [`docs/task-qqp.md`](docs/task-qqp.md#seed-variation) puts the noise floor at
+in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md#seed-variation) puts the noise floor at
 ±0.001–0.002, so the +0.003 R-Drop gain is suggestive rather than settled. The
 ensemble is cross-fitted, but all fifteen candidate checkpoints were produced
 during development against the same development split, so the 0.898 estimate is
@@ -864,6 +1803,64 @@ The provided project pipeline can be executed with:
 
 ```bash
 python bart_detection.py
+```
+### CLI Reference
+
+| Argument | Type | Default | Valid Values | Description |
+|---|---|---:|---|---|
+| `--seed` | int | 11711 | Any integer | Random seed used for reproducibility, including the train/dev split and Python, NumPy, and PyTorch random operations. |
+| `--use_gpu` | flag | False |  | Enables CUDA/GPU for model training and inference. If omitted, CPU is used. |
+| `--disable_tqdm` | flag | False |  | Disables tqdm progress bars during training, contrastive pretraining, and testing. |
+| `--epochs` | int | 10 | Positive integer | Maximum number of classification training epochs. Training may stop earlier due to early stopping. |
+| `--patience` | int | 2 | Non-negative integer | Number of consecutive epochs without improvement in development MCC before early stopping is triggered. |
+| `--learning_rate` | float | 1.5e-5 | Positive float | Learning rate used by the AdamW optimizer. |
+| `--weight_decay` | float | 0.01 | Non-negative float | Weight decay applied by AdamW for regularization. |
+| `--warmup_ratio` | float | 0.10 | Float | Fraction of total training steps used for learning-rate warmup. |
+| `--max_length` | int | 512 | Positive integer | Maximum token sequence length used when tokenizing sentence pairs. Longer sequences are truncated and shorter sequences are padded. |
+| `--batch_size` | int | 4 | Positive integer | Number of sentence pairs processed in each training or evaluation batch. |
+| `--dropout` | float | 0.2 | 0.0–1.0 | Dropout probability used in the classification head. |
+| `--classifier_hidden_size` | int | 1024 | Positive integer | Hidden-layer size of the additional classification layer between BART and the final 26-label output layer. |
+| `--pooling` | str | mean | cls, mean, max, eos | Pooling strategy used to convert BART token representations into a single representation for classification. |
+| `--loss` | str | BCE | BCE, ASL | Loss function used for multi-label classification. BCE uses BCEWithLogitsLoss; ASL uses Asymmetric Loss |
+| `--asl_gamma_pos` | float | 0.0 | Non-negative float | Positive-label focusing parameter for Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--asl_gamma_neg` | float | 4.0 | Non-negative float | Negative-label focusing parameter for Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--asl_clip` | float | 0.05 | Non-negative float | Probability clipping value applied to negative samples in Asymmetric Loss. Used only when `--loss ASL` is selected. |
+| `--contrastive` | flag | False |  | Enables contrastive pretraining before the ETPC multi-label classification training stage. |
+
+### Pooling Strategies
+
+| Value | Description |
+|---|---|
+| `cls` | Uses the representation of the first token (token 0) for classification. |
+| `mean` | Uses masked mean pooling over all non-padding token representations. |
+| `max` | Uses masked maximum pooling over token representations. |
+| `eos` | Uses the representation of the last EOS token. |
+
+### Loss Functions
+
+| Value | Description |
+|---|---|
+| `BCE` | Uses BCEWithLogitsLoss with class-specific positive weights to handle the imbalance between positive and negative paraphrase labels. |
+| `ASL` | Uses the Asymmetric Loss, which applies different focusing parameters to positive and negative labels and supports probability clipping. |
+
+### Example Execution
+
+```bash
+python bart_detection.py \
+    --seed 11711 \
+    --use_gpu \
+    --epochs 10 \
+    --patience 2 \
+    --learning_rate 1.5e-5 \
+    --weight_decay 0.01 \
+    --warmup_ratio 0.10 \
+    --max_length 512 \
+    --batch_size 4 \
+    --dropout 0.2 \
+    --classifier_hidden_size 1024 \
+    --pooling mean \
+    --loss BCE \
+    --contrastive
 ```
 
 ## 4.3) Baseline Implementation (Part 01)
@@ -939,6 +1936,8 @@ The baseline was trained for five epochs on 2,184 training samples.
 |     4 |        0.1921 |            0.9414 |               0.9123 |
 |     5 |        0.1561 |            0.9589 |           **0.9132** |
 
+**Final development performance:** Dev Accuracy = **0.913**, Dev MCC = **0.193**.
+
 ## 4.4) Experiments (Part 02)
 
 ### 4.5.1) Early stopping + best-dev checkpoint
@@ -958,6 +1957,8 @@ The baseline was trained for five epochs on 2,184 training samples.
 
 Training was stopped after **8 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 6**, which achieved a Dev MCC of **0.2069**.
 
+**Analysis / Conclusions Drawn:** Early stopping helped reduce overfitting by preventing unnecessary training once development performance stopped improving. Selecting the best development checkpoint ensured that the final model corresponded to its strongest observed generalization performance. Using development MCC as the checkpoint-selection criterion also aligned the model selection process with the main evaluation objective of the task. Overall, this approach provided a more robust and reliable training strategy than simply using the final training epoch. **This experiment changes were hence selected because it improved the model selection, reduced the risk of overfitting, and provided a more reliable training procedure.**
+
 ### 4.5.2) Learning-rate scheduler
 
 **Motivation:** The motivation for adding a learning-rate scheduler is to make BART fine-tuning more stable and effective. Instead of keeping the learning rate fixed, a warm-up gradually increases it at the start, while linear decay reduces it as training progresses. This can help prevent unstable updates, improve convergence, and potentially lead to better validation performance.
@@ -974,6 +1975,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 8 | 0.1063 | 0.9778 | 0.6595 | 0.9112 | 0.2034 | New best |
 | 9 | 0.0929 | 0.9818 | 0.6912 | 0.9115 | **0.2168** | **New best** |
 | 10 | 0.0844 | 0.9838 | 0.6941 | 0.9093 | 0.1879 | No improvement (1/2) |
+
+**Analysis / Conclusions Drawn:** The learning-rate scheduler provided a more stable and gradual fine-tuning process by combining warm-up with linear learning-rate decay. The model continued to improve its development performance over a longer training period, indicating better convergence and more effective parameter updates. The scheduler also helped maintain a better balance between training and generalization as training progressed. Overall, this approach provided a more controlled optimization process and improved validation performance. **This experiment changes were selected because it improved convergence, supported more stable BART fine-tuning, and produced better development-set performance.**
 
 ### 4.5.3) Stratified / iterative multi-label train-dev split
 
@@ -992,6 +1995,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.0977 | 0.9778 | 0.7039 | 0.9115 | **0.2280** | **New best** |
 | 10 | 0.0897 | 0.9821 | 0.7191 | 0.9142 | 0.2272 | No improvement (1/2) |
 
+**Analysis / Conclusions Drawn:** The iterative multi-label stratified split provided a more representative and reliable train-dev partition by preserving the distribution of paraphrase types across both sets. This resulted in a more balanced development evaluation and allowed the model's generalization performance to be assessed more consistently. The approach also supported stronger development MCC during training, indicating that the model benefited from a better-aligned training and validation distribution. **This experiment's changes were therefore selected because they provided a more reliable evaluation setup, preserved multi-label distributions more effectively, and improved the model's development performance.**
+
 ### 4.5.4) Dropout regularization + gradient clipping
 
 **Motivation:** In baseline, the classification head directly passes the BART sentence-pair representation to the final linear classifier, which may allow the model to rely too heavily on specific features and potentially overfit the training data. To improve generalization, dropout is added to the BART representation before the classification layer. In addition, gradient clipping is applied after backpropagation and before the optimizer update. This limits excessively large gradients and helps make fine-tuning more stable, particularly when updating a large pretrained Transformer model.
@@ -1009,6 +2014,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 9 | 0.1052 | 0.9729 | 0.6567 | 0.9114 | 0.2168 | No improvement (1/2) |
 | 10 | 0.0977 | 0.9768 | 0.6762 | 0.9139 | 0.2162 | No improvement (2/2) |
 
+**Analysis / Conclusions Drawn:** Dropout regularization and gradient clipping provided a more stable and controlled fine-tuning process. Dropout helped reduce the risk of overfitting by encouraging the classification head to learn more robust representations, while gradient clipping helped prevent excessively large parameter updates during training. Together, these changes supported smoother optimization and improved the model's ability to generalize beyond the training data. **This experiment was selected because it improved training stability, strengthened regularization, and supported better generalization performance.**
+
 ### 4.5.5) Replace (BCELoss + Sigmoid) with BCEWithLogitsLoss
 
 **Motivation:** BCEWithLogitsLoss is numerically more stable. It combines sigmoid and binary cross-entropy into one operation. It is the standard formulation for multi-label classification.
@@ -1025,6 +2032,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 8 | 0.1291 | 0.9668 | 0.6073 | 0.9118 | 0.2205 | New best |
 | 9 | 0.1155 | 0.9699 | 0.6190 | 0.9148 | **0.2267** | **New best** |
 | 10 | 0.1082 | 0.9723 | 0.6174 | 0.9148 | 0.2241 | No improvement (1/2) |
+
+**Analysis / Conclusions Drawn:** Replacing the separate Sigmoid activation and BCELoss with BCEWithLogitsLoss provided a more numerically stable and appropriate optimization setup for the multi-label classification task. The combined formulation simplified the training pipeline and supported consistent learning throughout fine-tuning. The model also demonstrated strong development performance, indicating that the revised loss formulation worked effectively with the BART architecture. **This experiment changes were selected because it improved numerical stability, simplified the loss computation, and provided a more suitable optimization approach for multi-label classification.**
 
 ### 4.5.6) Class-weighted BCE
 
@@ -1045,6 +2054,8 @@ Training was stopped after **8 epochs** because the Dev MCC did not improve for 
 | 11 | 0.0960 | 0.9787 | 0.8872 | 0.8918 | 0.2289 | No improvement (1/2) |
 | 12 | 0.0796 | 0.9818 | 0.9044 | 0.8923 | 0.2221 | No improvement (2/2) |
 
+**Analysis / Conclusions Drawn:** Class-weighted BCE provided a more balanced learning objective by giving greater importance to underrepresented positive paraphrase types. The use of square-rooted class weights helped retain the benefits of imbalance handling while keeping the weighting effect moderate and stable. The approach encouraged the model to learn minority classes more effectively and improved its ability to capture diverse paraphrase types. **This experiment was selected because it addressed class imbalance, improved attention to underrepresented classes, and supported stronger multi-label classification performance.**
+
 ### 4.5.7) Class-specific MCC-optimized prediction thresholds
 
 **Motivation:** In the baseline, a fixed threshold of 0.5 is used for all 26 paraphrase types when converting the model's predicted probabilities into binary labels. However, the paraphrase types are imbalanced and different classes may produce probability distributions with different characteristics. A threshold of 0.5 may therefore be too high for some rare classes or too low for others. To address this, one prediction threshold is optimized independently for each of the 26 classes. The threshold search is based on the Matthews Correlation Coefficient (MCC), which is the main evaluation metric and is more suitable than accuracy for the imbalanced multi-label classification problem.
@@ -1063,6 +2074,8 @@ After each training epoch, the model predicts probabilities for the complete tra
 | 8 | 0.1967 | 0.9573 | 0.7967 | 0.9049 | **0.2157** | **New best** |
 | 9 | 0.1762 | 0.9641 | 0.8216 | 0.9036 | 0.2081 | No improvement (1/2) |
 | 10 | 0.1634 | 0.9662 | 0.8300 | 0.9069 | 0.2130 | No improvement (2/2) |
+
+**Analysis / Conclusions Drawn:** Class-specific MCC-optimized thresholds provided a more flexible prediction strategy by allowing each paraphrase type to use a threshold suited to its probability distribution. Optimizing the thresholds directly for MCC aligned the prediction process more closely with the main evaluation metric and helped address the effects of class imbalance. The approach improved the model's ability to identify positive instances across different paraphrase types while providing a more suitable alternative to a single fixed threshold. **This experiment was selected because it aligned prediction decisions with the evaluation metric, handled differences between paraphrase types, and improved multi-label prediction effectiveness.**
 
 ### 4.5.8) Replace CLS (Token-0) pooling with Mean / Max / EOS pooling
 
@@ -1108,6 +2121,8 @@ The best model was restored from **Epoch 9**, which achieved the highest Dev MCC
 
 Among the four pooling strategies tested, **Mean pooling achieved the highest Dev MCC (0.2354)**.
 
+**Analysis / Conclusions Drawn:** Mean pooling provided a more comprehensive sentence-pair representation by aggregating contextualized information across all non-padding tokens rather than relying on a single token representation. This allowed the classifier to make use of information distributed throughout the complete input and resulted in stronger and more consistent development performance. Compared with the other pooling strategies, mean pooling provided the most effective representation for the multi-label paraphrase classification task. **This setting was selected because mean pooling captured broader contextual information, improved the quality of the sentence-pair representation, and provided the strongest development performance among the evaluated pooling strategies.**
+
 #### 4.5.8.2) Max pooling
 
 **Motivation:** Max pooling selects the maximum activation for each hidden dimension across all non-padding tokens. This allows the classifier to retain the strongest feature activation found anywhere in the sentence pair. Unlike mean pooling, which combines information from all tokens, max pooling emphasizes the most prominent features. This experiment evaluates whether these strongest token-level activations provide a useful representation for paraphrase-type classification.
@@ -1130,6 +2145,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 **Final development performance:** Accuracy = **0.900**, MCC = **0.182**.
 
 Max pooling performed worse than both CLS and mean pooling, reaching a best Dev MCC of **0.1824**. This suggests that max pooling may produce a representation that is less suitable for generalization in this task.
+
+**Analysis / Conclusions Drawn:** Max pooling did not provide a suitable representation for the paraphrase classification task. By retaining only the strongest activation from each hidden dimension, it may have discarded useful contextual information distributed across the sentence pair. The resulting representation was less effective for generalization compared with the other evaluated pooling strategies. **This setting was hence not selected because max pooling provided weaker development performance and was less effective at capturing the overall contextual information required for the task.**
 
 #### 4.5.8.3) EOS pooling
 
@@ -1154,6 +2171,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 
 EOS pooling performed better than max pooling but did not reach the performance of CLS or mean pooling. Its best Dev MCC was **0.2083**, compared with **0.2157** for CLS and **0.2354** for mean pooling.
 
+**Analysis / Conclusions Drawn:** EOS pooling provided a reasonable BART-specific sentence-pair representation by using the final EOS token, but it was less effective than the other evaluated pooling strategies. Although it captured useful contextual information, relying on a single EOS representation appeared to be less effective than aggregating information across the complete input. **This experiment was not selected because EOS pooling provided weaker development performance than the preferred mean pooling approach and was less effective at representing the full sentence-pair context.**
+
 #### 4.5.8.4) Comparison of pooling strategies
 
 The four pooling strategies were evaluated under the same general training setup, including dropout, gradient clipping, BCEWithLogitsLoss, class weighting, multi-label stratified train/dev splitting, learning-rate scheduling, early stopping, and class-specific MCC-optimized thresholds.
@@ -1167,9 +2186,7 @@ The four pooling strategies were evaluated under the same general training setup
 
 The results show that **Mean pooling performed best**, achieving a Dev MCC of **0.2354**. CLS pooling achieved the second-best result with **0.2157**, followed by EOS pooling with **0.2083**. Max pooling produced the lowest Dev MCC at **0.1824**.
 
-Overall, the experiments indicate that **Mean pooling provides the most effective sentence-pair representation for the current BART configuration and dataset**. It achieved the highest development accuracy and MCC among the four pooling strategies tested.
-
-Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
+**Analysis / Conclusions Drawn:** Overall, the experiments indicate that **Mean pooling provides the most effective sentence-pair representation for the current BART configuration and dataset**. It achieved the highest development accuracy and MCC among the four pooling strategies tested. Because MCC is the primary evaluation metric for this task, **Mean pooling would be selected as the preferred pooling strategy based on these experiments**.
 
 ### 4.5.9) Contrastive Learning pretraining
 
@@ -1213,6 +2230,8 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 
 **Final development performance:** Accuracy = **0.907**, MCC = **0.214**.
 
+**Analysis / Conclusions Drawn:** Contrastive pretraining helped the BART encoder learn meaningful semantic representations from the paraphrase pairs before downstream classification. The learned representations supported effective fine-tuning and showed consistent learning during the classification stage. However, the overall classification performance did not provide a sufficient advantage over the previously selected approach. Therefore, this experiment was **not selected** for the final model. Nevertheless, the contrastive learning functionality was retained in the model and can be enabled as an optional training configuration using the `--contrastive` parameter for further experimentation.
+
 ### 4.5.10) Deeper classification head
 
 **Motivation:** In the baseline, the BART sentence-pair representation is passed directly to a single linear classification layer. A deeper classification head adds additional nonlinear layers between the BART representation and the final multi-label prediction layer. This gives the classifier greater capacity to learn more complex relationships in the sentence-pair representation and may help distinguish between paraphrase types that are difficult to separate using a single linear transformation.
@@ -1232,6 +2251,8 @@ Training was stopped after **9 epochs** because the Dev MCC did not improve for 
 Training was stopped after **9 epochs** because the Dev MCC did not improve for **2 consecutive epochs**. The best model was restored from **Epoch 7**, which achieved a Dev MCC of **0.2519**.
 
 **Final development performance:** Dev Accuracy = **0.907**, Dev MCC = **0.252**.
+
+**Analysis / Conclusions Drawn:** The deeper classification head helped the model learn more complex relationships in the sentence-pair representations and improved its ability to distinguish between different paraphrase types. The additional nonlinear layers provided greater classification capacity and led to stronger development-set performance. Overall, this modification improved the effectiveness of the classification stage and provided a clear performance benefit. Therefore, this experiment was **selected** for the final model.
 
 ### 4.5.11) Additional Linguistic Features
 
@@ -1265,6 +2286,8 @@ Training was stopped after **10 epochs** because the Dev MCC did not improve for
 
 **Final development performance:** Dev Accuracy = **0.906**, Dev MCC = **0.222**.
 
+**Analysis / Conclusions Drawn:** The additional linguistic features provided useful complementary information alongside the BART representations and helped the model learn the paraphrase classification task. However, the handcrafted linguistic features did not provide a sufficient performance advantage compared with the selected model configuration. The added features also increased the complexity of the classification setup without producing a strong enough improvement in generalization. Therefore, this experiment was **not selected** for the final model.
+
 ### 4.5.12) Asymmetric Loss
 
 **Motivation:** In the previous configuration, `BCEWithLogitsLoss` with class-specific positive weights was used for the highly imbalanced multi-label classification task. Since each example contains only a subset of the 26 paraphrase types, the large number of negative labels can dominate the training signal. Asymmetric Loss (ASL) is introduced to reduce the influence of easy negative examples while retaining the contribution of positive labels. The loss uses asymmetric focusing with `gamma_pos=0.0` and `gamma_neg=4.0`, together with probability clipping of `0.05` for negative labels. Unlike the BCE configuration, the previously calculated `pos_weight` values are not applied when ASL is used.
@@ -1286,6 +2309,86 @@ Training was stopped after 10 epochs because the Dev MCC did not improve for 2 c
 
 **Final development performance:** Dev Accuracy = **0.902**, Dev MCC = **0.220**.
 
+**Analysis / Conclusions Drawn:** Asymmetric Loss helped reduce the influence of easy negative labels and provided a suitable alternative loss function for the imbalanced multi-label classification task. However, it did not provide a sufficient improvement in development-set performance compared with the selected loss configuration. Therefore, Asymmetric Loss was **not selected as the default loss function** for the final model. Nevertheless, the implementation was retained in the model and remained available as an optional configuration through the `--loss ACL` parameter for further experimentation and use when required.
+
+### 4.5.13) Hyperparameter Search / Hyperparameter Optimization
+
+**Motivation:** Hyperparameter optimization is performed to systematically identify an effective training configuration for the multi-label paraphrase classification task. The performance of a neural classification model is strongly influenced by optimization, regularization, batch size, and classifier capacity. Manually selecting these parameters can therefore lead to suboptimal configurations. To address this, **Optuna** is used to automate the hyperparameter search and efficiently evaluate different combinations of training parameters.
+
+The Optuna study explores a set of hyperparameters that are expected to have a substantial impact on model convergence and generalization. The parameters considered during the search are `batch_size`, `classifier_hidden_size`, `dropout`, `learning_rate`, `warmup_ratio`, and `weight_decay`. For each trial, Optuna samples a combination of these parameters from the predefined search space. The model is then trained using the sampled configuration and evaluated on the development set.
+
+The `batch_size` is optimized because it affects both the stability of gradient estimation and the stochasticity of the optimization process. Smaller batches generally introduce more variation into gradient updates, which can sometimes improve generalization, whereas larger batches provide more stable gradient estimates. The experiments consider batch sizes of 4, 8, and 16 to determine which setting is most suitable for the task.
+
+The `classifier_hidden_size` controls the dimensionality of the representation passed to the classification layer. A larger hidden representation provides greater model capacity but also introduces additional parameters and may increase the risk of overfitting. Conversely, a smaller hidden representation reduces the number of parameters but may limit the ability of the classifier to capture complex relationships between the learned representations and the paraphrase labels. The search therefore considers multiple hidden-layer sizes to identify an appropriate balance between capacity and generalization.
+
+The `dropout` parameter is included as a regularization mechanism. Dropout randomly deactivates a proportion of hidden units during training, which can reduce the model's dependence on individual features and help prevent overfitting. Different dropout rates are evaluated by Optuna to determine the level of regularization that provides the best development-set performance.
+
+The `learning_rate` is one of the key optimization parameters explored during the search. It determines the magnitude of the updates applied to the model parameters during training. A learning rate that is too high can lead to unstable optimization or prevent convergence, whereas a learning rate that is too low can result in slow convergence or insufficient adaptation of the pretrained model. The search therefore evaluates learning rates over a range of values to identify an appropriate optimization rate.
+
+The `warmup_ratio` controls the proportion of the training schedule dedicated to learning-rate warm-up. During this period, the learning rate is gradually increased before reaching the target learning rate. Warm-up is particularly useful when fine-tuning pretrained transformer-based models because it can reduce unstable parameter updates at the beginning of training. Optuna evaluates different warm-up ratios to determine an appropriate schedule for the model.
+
+The `weight_decay` parameter provides additional regularization during optimization. Weight decay discourages excessively large parameter values and can improve the model's ability to generalize to unseen data. However, an excessively large weight-decay value can also restrict the model's ability to learn useful representations. The hyperparameter search therefore evaluates different values to determine an appropriate regularization strength.
+
+The remaining training parameters are fixed across the experiments to ensure consistency between trials. The fixed configuration uses `epochs=20`, `patience=5`, `loss=BCE`, `pooling=mean`, `max_length=512`, and `seed=11711`. Keeping these parameters constant allows the comparison between trials to focus primarily on the hyperparameters being optimized by Optuna.
+
+A maximum of 20 training epochs is used for each trial. Early stopping is enabled with patience=5, allowing training to terminate when the development performance does not improve for five consecutive epochs. This prevents unnecessary computation and reduces the possibility of overfitting during individual trials.
+
+The primary optimization objective is **Matthews Correlation Coefficient (MCC)** on the development set. MCC is particularly suitable for this task because the paraphrase labels are imbalanced. In an imbalanced classification setting, accuracy can provide an overly optimistic assessment if the model performs well on frequent labels while performing poorly on less frequent labels. MCC considers true positives, true negatives, false positives, and false negatives, providing a more balanced measure of classification performance.
+
+| batch_size | classifier_hidden_size | dropout | learning_rate | warmup_ratio | weight_decay | epochs | patience | loss | pooling | max_length | seed | dev_accuracy | MCC |
+|---:|---:|---:|---:|---:|---|---:|---:|---|---|---:|---:|---:|---:|
+| 8 | 1536 | 0.494654 | 1.317715e-05 | 0.178982 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.781 | 0.089 |
+| 8 | 1024 | 0.111220 | 5.852084e-06 | 0.058679 | 0.037230 | 20 | 5 | BCE | mean | 512 | 11711 | 0.893 | 0.173 |
+| 8 | 768 | 0.064657 | 1.418536e-05 | 0.061089 | 0.004602 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.220 |
+| 16 | 512 | 0.273890 | 8.901299e-06 | 0.014149 | 0.028488 | 20 | 5 | BCE | mean | 512 | 11711 | 0.886 | 0.160 |
+| 8 | 1536 | 0.372050 | 2.224357e-05 | 0.147302 | 0.000107 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.250 |
+| 8 | 1024 | 0.481551 | 6.276603e-06 | 0.161077 | 0.028722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.866 | 0.175 |
+| 8 | 1024 | 0.435266 | 1.631658e-05 | 0.034897 | 0.001645 | 20 | 5 | BCE | mean | 512 | 11711 | 0.898 | 0.209 |
+| 8 | 1024 | 0.164981 | 1.768334e-05 | 0.161695 | 0.003604 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.236 |
+| 16 | 1536 | 0.190527 | 2.368967e-05 | 0.103293 | 0.008084 | 20 | 5 | BCE | mean | 512 | 11711 | 0.902 | 0.208 |
+| 4 | 768 | 0.488029 | 5.652693e-06 | 0.160385 | 0.002314 | 20 | 5 | BCE | mean | 512 | 11711 | 0.887 | 0.164 |
+| 4 | 1536 | 0.354541 | 2.679840e-05 | 0.111458 | 0.000106 | 20 | 5 | BCE | mean | 512 | 11711 | 0.679 | 0.097 |
+| 8 | 512 | 0.247602 | 2.006244e-05 | 0.199928 | 0.000113 | 20 | 5 | BCE | mean | 512 | 11711 | 0.904 | 0.209 |
+| 8 | 512 | 0.496436 | 3.474043e-05 | 0.027174 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.240 |
+| **4** | **1024** | **0.331511** | **2.425178e-05** | **0.027209** | **0.025799** | **20** | **5** | **BCE** | **mean** | **512** | **11711** | **0.911** | **0.286** |
+| 8 | 1024 | 0.288019 | 5.183143e-05 | 0.009656 | 0.000722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.763 | 0.053 |
+| 8 | 512 | 0.387415 | 1.077882e-05 | 0.061089 | 0.003459 | 20 | 5 | BCE | mean | 512 | 11711 | 0.900 | 0.188 |
+| 4 | 1024 | 0.472845 | 3.954045e-05 | 0.104059 | 0.000739 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.265 |
+| 4 | 1024 | 0.247422 | 1.176919e-05 | 0.002036 | 0.000142 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.249 |
+| 4 | 512 | 0.370376 | 2.788464e-05 | 0.161000 | 0.000141 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
+| 4 | 1024 | 0.221420 | 8.143198e-05 | 0.149543 | 0.038754 | 20 | 5 | BCE | mean | 512 | 11711 | 0.806 | 0.080 |
+| 8 | 1024 | 0.398031 | 8.351687e-05 | 0.148629 | 0.007927 | 20 | 5 | BCE | mean | 512 | 11711 | 0.809 | 0.135 |
+| 4 | 512 | 0.337306 | 1.805448e-05 | 0.140999 | 0.000296 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
+| 4 | 1024 | 0.309730 | 1.969837e-05 | 0.189544 | 0.021092 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.253 |
+| 4 | 1024 | 0.472706 | 4.381972e-05 | 0.087428 | 0.008453 | 20 | 5 | BCE | mean | 512 | 11711 | 0.901 | 0.216 |
+| 4 | 1024 | 0.396436 | 6.034488e-05 | 0.203118 | 0.000197 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.261 |
+| 4 | 1024 | 0.215423 | 3.009342e-04 | 0.228705 | 0.004839 | 20 | 5 | BCE | mean | 512 | 11711 | 0.668 | 0.079 |
+| 4 | 1024 | 0.269774 | 4.018507e-04 | 0.123686 | 0.000026 | 20 | 5 | BCE | mean | 512 | 11711 | 0.678 | 0.057 |
+| 8 | 1024 | 0.366780 | 1.930910e-05 | 0.059656 | 0.002355 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.232 |
+| 4 | 1024 | 0.287415 | 5.809149e-06 | 0.152854 | 0.000514 | 20 | 5 | BCE | mean | 512 | 11711 | 0.875 | 0.176 |
+| 4 | 1024 | 0.279112 | 2.990833e-05 | 0.114379 | 0.006662 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.249 |
+| 4 | 1024 | 0.275311 | 1.157966e-04 | 0.059954 | 0.000364 | 20 | 5 | BCE | mean | 512 | 11711 | 0.537 | 0.026 |
+| 4 | 1024 | 0.349913 | 1.035423e-05 | 0.052036 | 0.000407 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
+| 8 | 1024 | 0.270376 | 3.887767e-05 | 0.197302 | 0.000015 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
+| 8 | 1024 | 0.373238 | 3.944234e-05 | 0.241801 | 0.000024 | 20 | 5 | BCE | mean | 512 | 11711 | 0.903 | 0.248 |
+| 8 | 1024 | 0.106201 | 1.124240e-04 | 0.190065 | 0.000090 | 20 | 5 | BCE | mean | 512 | 11711 | 0.769 | 0.119 |
+| 4 | 1024 | 0.399107 | 6.851626e-06 | 0.097271 | 0.000326 | 20 | 5 | BCE | mean | 512 | 11711 | 0.890 | 0.185 |
+
+The best-performing configuration achieves an **MCC of 0.286** with a **development accuracy of 0.911**. The selected configuration uses:
+
+- `batch_size = 4`
+- `classifier_hidden_size = 1024`
+- `dropout = 0.331511`
+- `learning_rate = 2.425178e-05`
+- `warmup_ratio = 0.027209`
+- `weight_decay = 0.025799`
+- `epochs = 20`
+- `patience = 5`
+- `loss = BCE`
+- `pooling = mean`
+- `max_length = 512`
+- `seed = 11711`
+
 ## 4.5) Methodology (Improvements Part 02)
 
 ## 4.6) Results
@@ -1296,13 +2399,352 @@ Training was stopped after 10 epochs because the Dev MCC did not improve for 2 c
 
 # 5) BART Paraphrase Type Generation
 
+## 5.1) Task Description
+
+- **Sentence 1:** the original sentence
+- **Sentence 2:** its paraphrase
+
+The task is to generate a paraphrase of Sentence 1 as Sentence 2.
+
+The model must preserve the meaning of the original sentence while generating a different surface form.
+
+The project uses **BART-large** for paraphrase generation. The input is constructed from the original sentence together with the available segment location and paraphrase type information.
+
+The input format is:
+
+```text
+sentence1 <SEP> sentence1_segment_location <SEP> paraphrase_type_ids
+```
+
+## 5.2) Dataset
+
+The project uses the **Extended Paraphrase Typology Corpus (ETPC)** for paraphrase generation.
+
+The ETPC training data is split into **80% training** and **20% development** data.
+
+| Dataset | Samples |
+|---|---:|
+| Training | 2,184 |
+| Development | 546 |
+
+A separate **25,000-sample ParaNMT** dataset is also used as a training-data augmentation condition for the BART baseline.
+
+For the ParaNMT condition:
+
+| Dataset | Samples |
+|---|---:|
+| ETPC training | 2,184 |
+| ParaNMT | 25,000 |
+| Combined training | 27,184 |
+| ETPC development | 546 |
+
+The ETPC development set remains unchanged when ParaNMT is added.
+
+## 5.3) Baseline Implementation
+
+The baseline uses a pretrained **BART-large** model for supervised paraphrase generation.
+
+The model is fine-tuned on the ETPC training data using the target paraphrase (`sentence2`) as the supervised generation target.
+
+### 5.3.1) Baseline Model Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Pretrained model | facebook/bart-large |
+| Task | Paraphrase generation |
+| Optimizer | AdamW |
+| Learning rate | 1e-5 |
+| Batch size | 4 |
+| Number of epochs | 5 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Beam size | 5 |
+| Early stopping | True |
+| Dataset | ETPC |
+| Train/Development split | 80/20 |
+| Training samples | 2,184 |
+| Development samples | 546 |
+| Random seed | 11711 |
+
+### 5.3.2) Baseline Training and Generation
+
+The BART-large model is fine-tuned for **5 epochs** using supervised sequence-to-sequence learning with AdamW, a learning rate of **1e-5**, and a batch size of **4**.
+
+During generation, the trained model uses beam search with a maximum generation length of **50 tokens**, **5 beams**, and early stopping.
+
+The development set is evaluated after each training epoch using BLEU and Penalized BLEU.
+
+## 5.4) Evaluation
+
+The generation models are evaluated on the ETPC development set using **BLEU** and **Penalized BLEU**.
+
+- **BLEU:** measures the similarity between the generated paraphrase and the reference paraphrase.
+- **Penalized BLEU:** reduces the score when the generated sentence is too similar to the original input.
+
+The Penalized BLEU score is calculated as:
+
+```text
+Penalized BLEU = BLEU(reference) × (100 - BLEU(input)) / 52
+```
+
+## 5.5) Improvements
+
+Three major training improvements were implemented on top of the supervised BART baseline:
+
+1. **SCST + Penalized BLEU**
+2. **SCST + Quality-Guided Reward**
+3. **Two-Phase RL**
+
+In addition, **ParaNMT 25K** was used as a separate training-data augmentation experiment for the BART baseline.
+
+All methods use the same ETPC development set and the same BLEU and Penalized BLEU evaluation procedure.
+
+### 5.5.1) SCST + Penalized BLEU
+
+**Self-Critical Sequence Training (SCST)** is used to fine-tune the supervised BART model with a sequence-level reward.
+
+The reward is based on both reference similarity and source-copying:
+
+```text
+Penalized BLEU Reward = BLEU(prediction, target) × (1 - BLEU(prediction, source))
+```
+
+For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+
+Configuration:
+
+| Parameter | Configuration |
+|---|---|
+| Starting model | Supervised BART-large |
+| Training method | SCST |
+| Reward | Penalized BLEU |
+| Batch size | 4 |
+| RL learning rate | 5e-7 |
+| RL epochs | 2 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Sampling | Top-p sampling |
+| Top-p | 0.92 |
+| Temperature | 0.8 |
+| No-repeat n-gram size | 3 |
+| Greedy decoding | Beam search |
+| Number of beams | 5 |
+
+### 5.5.2) SCST + Quality-Guided Reward
+
+**Self-Critical Sequence Training (SCST)** is used with a quality-guided reward that combines reference similarity, semantic similarity, lexical variation, syntactic variation, and a source-copying penalty.
+
+The reward is calculated as:
+
+```text
+Quality Reward = 0.20 × reference score+ 0.45 × semantic similarity + 0.20 × lexical variation + 0.15 × syntactic variation - 0.40 × copy penalty
+```
+
+The copy penalty is calculated as:
+
+```text
+Copy Penalty = max(0, source BLEU - 0.15)
+```
+
+For each training example, a sampled sequence and a greedy sequence are generated. The difference between their rewards is used as the advantage for the SCST update.
+
+Configuration:
+
+| Parameter | Configuration |
+|---|---|
+| Starting model | Supervised BART-large |
+| Training method | SCST |
+| Reward | Quality-Guided Reward |
+| Batch size | 4 |
+| RL learning rate | 5e-7 |
+| RL epochs | 2 |
+| Maximum input length | 256 |
+| Maximum generation length | 50 |
+| Sampling | Top-p sampling |
+| Top-p | 0.92 |
+| Temperature | 0.8 |
+| No-repeat n-gram size | 3 |
+| Greedy decoding | Beam search |
+| Number of beams | 5 |
+
+### 5.5.3) Two-Phase RL
+
+Two-Phase Reinforcement Learning applies two sequence-level reinforcement-learning objectives sequentially after supervised BART training.
+
+The training process is:
+
+```text
+Supervised BART
+      ↓
+Phase 1: SCST + Penalized BLEU
+      ↓
+Phase 2: SCST + Quality-Guided Reward
+```
+
+In the first phase, SCST is trained using the Penalized BLEU reward. The resulting model is then further fine-tuned in the second phase using the Quality-Guided reward.
+
+Configuration:
+
+| Parameter | Phase 1 | Phase 2 |
+|---|---|---|
+| Training method | SCST | SCST |
+| Reward | Penalized BLEU | Quality-Guided Reward |
+| RL learning rate | 5e-7 | 3e-7 |
+| RL epochs | 1 | 1 |
+| Batch size | 4 | 4 |
+| Maximum input length | 256 | 256 |
+| Maximum generation length | 50 | 50 |
+| Sampling | Top-p sampling | Top-p sampling |
+| Top-p | 0.92 | 0.92 |
+| Temperature | 0.8 | 0.8 |
+| No-repeat n-gram size | 3 | 3 |
+| Greedy decoding | Beam search | Beam search |
+| Number of beams | 5 | 5 |
+
 # 6) BONUS D.1: minBERT Paraphrase Type Detection
 
 ## 6.1) Task Description
 
+The task is formulated as a **26-label multi-label classification problem**, for more details, please refer to [Section 4.1: Task Description](#41-task-description).
+
 ## 6.2) Training and Execution
 
 ## 6.3) Baseline Implementation (Part 01)
+
+A minBERT-based baseline was implemented for **paraphrase type detection** on the ETPC dataset. The model uses `bert-base-uncased` to independently encode the two input sentences. The resulting pooled BERT representations are combined using both the original embeddings and pairwise interaction features before being passed to a feed-forward classification head.
+
+### 6.3.1) Baseline Model Configuration
+
+| Parameter | Configuration |
+|---|---|
+| Pretrained model | `bert-base-uncased` |
+| Architecture | minBERT + feed-forward classification head |
+| Task | Multi-label paraphrase type classification |
+| Number of labels | 26 |
+| BERT hidden size | 768 |
+| Sentence representation | BERT `pooler_output` |
+| Pair representation | `[h1, h2, \|h1-h2\|, h1*h2]` |
+| Pair representation size | 3072 |
+| Classifier hidden size | 1024 |
+| Activation | ReLU |
+| Classification output | 26 logits |
+| Dropout | 0.3 |
+| Loss function | `BCEWithLogitsLoss` |
+| Optimizer | AdamW |
+| Batch size | 64 |
+| Number of epochs | 10 |
+| Learning rate | `1e-5` for fine-tuning |
+| Random seed | 11711 |
+| Dataset | ETPC |
+| Training split | `etpc-paraphrase-minBert-split-train.csv` |
+| Development split | `etpc-paraphrase-minBert-split-dev.csv` |
+
+The five unused ETPC label IDs (`12, 19, 20, 23, 27`) are removed, leaving 26 active paraphrase types. The remaining labels are mapped to a 26-dimensional multi-hot representation for training.
+
+### 6.3.2) Baseline Model Architecture
+
+For each sentence pair, the two sentences are encoded independently with BERT:
+
+- Sentence 1 → pooled representation `h1 ∈ R^768`
+- Sentence 2 → pooled representation `h2 ∈ R^768`
+
+To capture both the individual sentence information and their interactions, we construct the following pair representation:
+
+`x = [h1, h2, |h1 - h2|, h1 * h2]`
+
+Each representation has 768 dimensions. Therefore, the concatenated pair representation has:
+
+`4 × 768 = 3072 dimensions`
+
+The resulting representation is passed through the following classification network:
+
+```text
+BERT sentence 1 → h1 ─────────────────┐
+                                      │
+BERT sentence 2 → h2 ─────────────────┤
+                                      │
+             |h1 - h2| ───────────────┤
+                                      │
+             h1 * h2 ─────────────────┘
+                                      ↓
+                              Concatenation
+                                      ↓
+                                Dropout (0.3)
+                                      ↓
+                              Linear 3072 → 1024
+                                      ↓
+                                   ReLU
+                                      ↓
+                                Dropout (0.3)
+                                      ↓
+                              Linear 1024 → 26
+                                      ↓
+                              26 paraphrase
+                                 type logits
+```
+
+The implemented classifier consists of a `3072 → 1024` linear layer with ReLU and dropout, followed by a `1024 → 26` output layer.
+
+### 6.3.3) Baseline Training Procedure
+
+The model is trained using the following procedure:
+
+1. Load a batch of ETPC sentence pairs.
+2. Convert the original ETPC labels into 26-dimensional multi-hot vectors.
+3. Encode both sentences independently using minBERT.
+4. Extract the BERT `pooler_output` representation for each sentence.
+5. Construct the pair representation using [h1, h2, |h1 - h2|, h1 * h2].
+6. Apply dropout and pass the representation through the classification head.
+7. Produce 26 unnormalized logits.
+8. Compute `BCEWithLogitsLoss` against the multi-hot target vector.
+9. Backpropagate the loss and update the model using AdamW.
+10. Repeat for 10 epochs.
+
+The ETPC training DataLoader uses shuffling, while the development DataLoader does not shuffle the examples.
+
+For each epoch, the implementation evaluates the model on both the training and development sets. The model checkpoint is saved whenever the development performance improves over the previous best score.
+
+### 6.3.4) Baseline Prediction Procedure
+
+During prediction, the trained model is loaded from the best development checkpoint and placed on the selected device.
+
+For every sentence pair:
+
+1. Encode both sentences with minBERT.
+2. Construct the 3072-dimensional pair representation.
+3. Generate 26 output logits.
+4. Convert the logits to predictions during evaluation using the corresponding multi-label evaluation procedure.
+
+The trained checkpoint contains the model parameters, optimizer state, model configuration, arguments, and random-number-generator states, allowing the experiment to be reproduced from the saved checkpoint.
+
+#### 6.3.5) Baseline Results
+
+The minBERT paraphrase type detection model was fine-tuned for 10 epochs using a learning rate of \(1\times10^{-4}\), batch size 64, and the AdamW optimizer. The model was evaluated on the training and development sets after every epoch. The development accuracy was used to select the best model checkpoint.
+
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+|---:|---:|---:|---:|
+| 1 | 0.333 | 0.068 | 0.040 |
+| 2 | 0.276 | 0.068 | 0.040 |
+| 3 | 0.273 | 0.068 | 0.040 |
+| 4 | 0.272 | 0.068 | 0.040 |
+| 5 | 0.262 | 0.074 | 0.053 |
+| 6 | 0.257 | 0.078 | 0.053 |
+| 7 | 0.248 | 0.083 | 0.044 |
+| 8 | 0.238 | 0.090 | 0.062 |
+| 9 | 0.230 | 0.099 | 0.067 |
+| **10** | **0.219** | **0.132** | **0.073** |
+
+The model showed a steady reduction in training loss throughout training, decreasing from **0.333** in the first epoch to **0.219** in the final epoch. Training accuracy also increased gradually from **0.068** to **0.132**.
+
+Development accuracy remained at 0.040 during the first four epochs before improving from epoch 5 onward. The best development accuracy of **0.073** was achieved at **epoch 10**, which was therefore selected as the best checkpoint.
+
+| Metric | Best Result | Epoch |
+|---|---:|---:|
+| Training Loss | 0.219 | 10 |
+| Training Accuracy | 0.132 | 10 |
+| Development Accuracy | **0.073** | **10** |
+
+The relatively low development accuracy indicates that the baseline has substantial room for improvement. Although the training loss decreases consistently and training accuracy improves, the model's development performance remains low. This provides a useful baseline for evaluating subsequent improvements to the paraphrase type detection architecture, training procedure, loss function, or data handling.
 
 ## 6.4) Experiments (Part 02)
 
@@ -1339,25 +2781,32 @@ Two questions are asked beyond the required baseline:
 
 ```bash
 # Multitask baseline and the sampling study
-sbatch scripts/bonus_d2/train.sh mt-prop 11711    # proportional sampling
-sbatch scripts/bonus_d2/train.sh mt-sqrt 11711    # square-root sampling
-sbatch scripts/bonus_d2/train.sh mt-mmoe 11711    # submitted architecture
-sbatch scripts/bonus_d2/train.sh mt-smoe 11711    # sparse MoE encoder
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-prop 11711    # proportional sampling
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-sqrt 11711    # square-root sampling
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-mmoe 11711    # submitted architecture
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh mt-smoe 11711    # sparse MoE encoder
 
 # Single-task controls, the comparison the task asks for
-sbatch scripts/bonus_d2/train.sh st-sst 11711
-sbatch scripts/bonus_d2/train.sh st-qqp 11711
-sbatch scripts/bonus_d2/train.sh st-sts 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sst 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-qqp 11711
+sbatch scripts/7_Bonus_Multitask_Classification/train.sh st-sts 11711
 
 # Scoring, diagnostics and the submitted predictions
-sbatch scripts/bonus_d2/run_screen_summary.sh
-sbatch scripts/bonus_d2/run_diagnostics.sh
-sbatch scripts/bonus_d2/run_final_inference.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_screen_summary.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_diagnostics.sh
+sbatch scripts/7_Bonus_Multitask_Classification/run_final_inference.sh
 ```
 
 Every replicated configuration is run on seeds **11711, 42 and 1234**, with the
 same number of optimizer updates for every sampling schedule so that the
-schedule and not the compute budget is what changes. 22 training runs in total.
+schedule and not the compute budget is what changes. Nine configurations are
+replicated across all three seeds and eight more are single-seed controls:
+**35 training runs** in total.
+
+The launcher passes `--engine v2`, the training engine this task needs. The
+default engine is the original loop shared with the SST, STS and ETPC tasks; it
+has no multitask objective and refuses `--task multitask`, so a hand-written
+command needs `--engine v2` as well.
 
 ## 7.3) Baseline Implementation
 
@@ -1394,8 +2843,15 @@ either.** What it does is *redistribute*:
 | Task | Single-task | Multitask | Transfer |
 |---|---:|---:|---:|
 | SST accuracy | 0.532 | 0.514 | **−0.018** |
-| QQP accuracy | 0.892 | 0.889 | −0.003 |
+| QQP accuracy | 0.892 | 0.889 | −0.003¹ |
 | STS Pearson | 0.869 | 0.883 | **+0.014** |
+
+¹ The QQP control is trained with swap augmentation and the multitask runs are
+not, so this row is not recipe-matched. Swap augmentation is worth +0.0013 on
+its own, which puts the matched transfer near **−0.0017**. Both numbers are far
+inside the ±0.004 resolution of this metric, so no conclusion depends on it,
+but the corrected estimate is the honest one. The SST and STS controls — which
+is where the actual finding sits — use no such flag and are matched.
 
 The pattern follows **input format rather than dataset size**. STS is a
 sentence-pair task encoded exactly like QQP, and it absorbs QQP's 135k pairs of
@@ -1413,7 +2869,7 @@ settings were compared at a fixed update budget.
 | Schedule | `α` | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
 |---|---:|---:|---:|---:|---:|
 | Proportional | 1.0 | 0.7599 | 0.7616 | 0.7611 | 0.7609 ± 0.0009 |
-| **Square-root** | 0.5 | 0.7618 | 0.7619 | 0.7623 | **0.7620 ± 0.0002** |
+| **Square-root** | 0.5 | 0.7618 | 0.7619 | 0.7622 | **0.7620 ± 0.0002** |
 
 **Square-root sampling beat proportional sampling on every seed**, with
 non-overlapping distributions. This is the one intervention in the bonus task
@@ -1486,7 +2942,7 @@ differentiate.
 
 | Balancing weight | Seed 11711 | Seed 42 | Seed 1234 | Mean ± SD |
 |---|---:|---:|---:|---:|
-| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7583 | 0.7608 ± 0.0026 |
+| 0.01 (Switch default) | 0.7620 | 0.7625 | 0.7578 | 0.7608 ± 0.0026 |
 | 0.001 | **0.7648** | 0.7599 | 0.7601 | 0.7616 ± 0.0028 |
 | 0 | 0.7636 | 0.7597 | 0.7592 | 0.7608 ± 0.0024 |
 
@@ -1542,13 +2998,33 @@ elsewhere. Under the 0.01 balancing loss the same divergences are 0.001 to
 | Improvement 2 — task-gated MMoE (submitted) | 0.520 | 0.883 | 0.882 | **0.762** |
 | Sparse Mixtral-style MoE encoder (negative result) | 0.513 | 0.887 | 0.883 | 0.761 |
 
-All rows are means over seeds 11711, 42 and 1234. The submitted multitask model
+All rows are means over seeds 11711, 42 and 1234.
+
+**On the single-task row.** These three controls are trained here, for this
+comparison, on the same recipe and the same seeds as the multitask runs — they
+are not the per-task results reported elsewhere in this README. The SST control
+lands at 0.532 against the 0.533 reached independently in
+[section 1.5](#15-summary-of-all-experiments), which is a useful cross-check.
+The QQP control is 0.892 rather than the 0.898 in
+[section 3.6](#36-results) because it is a single plain cross-encoder: the
+ensemble, R-Drop and PAWS replay that produce 0.898 are QQP-task improvements
+the multitask model does not have, so including them would measure those rather
+than multitask transfer. STS has no separately reported result to compare
+against, so the multitask model is currently the only STS number in this
+repository.
+
+**Released weights.** The submitted MMoE checkpoint (seed 11711) is published
+at [`minbert-multitask-mmoe-sst-qqp-sts`](https://huggingface.co/MahmoudMohamed/minbert-multitask-mmoe-sst-qqp-sts). Its own development scores are
+the single-seed values 0.5162 / 0.8885 / 0.8854, mean 0.7634; the table above
+quotes the three-seed mean, which is the figure the method should be judged on.
+
+The submitted multitask model
 is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,
 development and test outputs. Every multitask configuration is statistically
 tied on this metric, so the choice rests on MMoE being the architectural
 contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
-study are in [`docs/bonus-d2-multitask.md`](docs/bonus-d2-multitask.md#results).
+study are in [`docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md`](docs/7_Bonus_Multitask_Classification/bonus-d2-multitask.md#results).
 
 ## 7.7) Visualizations
 
@@ -1562,7 +3038,7 @@ xychart-beta
     y-axis "Mean of SST, QQP, STS" 0.755 --> 0.767
     line "seed 11711" [0.7599, 0.7618, 0.7634, 0.7620, 0.7648, 0.7636]
     line "seed 42" [0.7616, 0.7619, 0.7572, 0.7625, 0.7599, 0.7597]
-    line "seed 1234" [0.7611, 0.7623, 0.7645, 0.7583, 0.7601, 0.7592]
+    line "seed 1234" [0.7611, 0.7622, 0.7645, 0.7578, 0.7601, 0.7592]
 ```
 
 The lines cross repeatedly. Seed 11711 ranks MMoE, `SMoE aux .001` and
@@ -1578,23 +3054,32 @@ monotone and reproducible:
 ```mermaid
 xychart-beta
     title "Mean router load entropy by balancing weight (uniform ceiling 2.079)"
-    x-axis ["weight 0", "weight 0.01"]
+    x-axis ["weight 0", "weight 0.001", "weight 0.01"]
     y-axis "Mean load entropy" 1.4 --> 2.1
-    bar [1.484, 2.077]
+    bar [1.484, 2.032, 2.077]
 ```
 
-Each bar is the mean over all three tasks and all four MoE layers, from
-`analysis/diag/bonus_d2/routing_smoe_noaux.json` and `routing_smoe.json`. The
-balancing loss cleanly controls how much the router differentiates: from strong
-specialisation with dead experts at weight 0, to a load that is uniform to
-three decimals at the Switch Transformer default. The contrast between this
-plot and the one above is the summary of the bonus task — **the intervention
-has a large, reproducible effect on the mechanism and no resolvable effect on
-the metric.**
+Each bar is the mean over all three tasks and all four MoE layers, taken from
+the three tracked routing reports in `analysis/7_Bonus_Multitask_Classification/diag/`. The balancing
+loss cleanly and monotonically controls how much the router differentiates:
+strong specialisation with dead experts at weight 0, mild differentiation at
+0.001, and a load uniform to three decimals at the Switch Transformer default.
 
-The 0.001 setting is reported in the accuracy table above; its routing report
-was not captured, so it is deliberately absent from this plot rather than
-interpolated.
+The same ordering shows up in two independent measurements, which is what makes
+it a mechanism rather than an artefact of one statistic:
+
+| Balancing weight | Mean load entropy | SST vs QQP divergence (layer 11) | Maskings that *help* |
+|---|---:|---:|---:|
+| None (0) | 1.484 | 0.038 | 1 of 8 |
+| Light (0.001) | 2.032 | 0.035 | 1 of 8 |
+| Switch default (0.01) | 2.077 | 0.004 | 5 of 8 |
+
+At the Switch default the experts have become interchangeable, so removing one
+*improves* the score more often than not. Below it they are load-bearing.
+
+The contrast between this plot and the per-seed plot above is the summary of the
+bonus task — **the intervention has a large, reproducible effect on the
+mechanism and no resolvable effect on the metric.**
 
 ## 7.8) Analysis
 
@@ -1659,9 +3144,8 @@ group publishes the project-specific card and links it here.
 
 📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
 
-**What AI was used for:** literature discovery, experiment planning,
-implementation review, test design, debugging, organising results, and writing
-documentation.
+**What AI was used for:** assistance with writing code and with writing
+documentation. Each card above records the categories for its own task.
 
 **What AI was not used for:** AI did not produce labels, did not inspect
 official test labels, did not select any model using the official test split,
