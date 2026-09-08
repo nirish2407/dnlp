@@ -209,13 +209,26 @@ class MultitaskBERT(nn.Module):
                 nn.init.normal_(head.weight, mean=0.0, std=0.02)
                 nn.init.zeros_(head.bias)
 
-        # The ETPC task compares two BERT sentence representations.  Besides the
-        # two embeddings, |h1-h2| and h1*h2 provide simple interaction features.
-        self.paraphrase_type_classifier = nn.Sequential(
+        self.paraphrase_type_mode = getattr(config, "paraphrase_type_mode", "cross")
+        self.max_length = getattr(config, "max_length", 128)
+
+        # Original ETPC bi-encoder head.
+        # Kept for baseline/ablation comparison.
+        self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
             nn.Linear(4 * config.hidden_size, 1024),
             nn.ReLU(),
             nn.Dropout(config.hidden_dropout_prob),
-            nn.Linear(1024, N_PARAPHRASE_TYPES)
+            nn.Linear(1024, N_PARAPHRASE_TYPES),
+        )
+
+        # ETPC cross-encoder head.
+        # Input is the single pooled [CLS] representation from:
+        # [CLS] sentence1 [SEP] sentence2 [SEP]
+        self.paraphrase_type_classifier_cross = nn.Sequential(
+            nn.Linear(BERT_HIDDEN_SIZE, 512),
+            nn.ReLU(),
+            nn.Dropout(config.hidden_dropout_prob),
+            nn.Linear(512, N_PARAPHRASE_TYPES),
         )
 
     def route_representation(self, pooled, task):
@@ -331,27 +344,164 @@ class MultitaskBERT(nn.Module):
             return standardized
         return standardized * self.sts_std + self.sts_mean
 
+    def _merge_pair_inputs(
+        self,
+        input_ids_1,
+        attention_mask_1,
+        input_ids_2,
+        attention_mask_2,
+        max_length=128,
+    ):
+        """
+        Build BERT cross-encoder inputs:
+
+            [CLS] sentence1 [SEP] sentence2 [SEP]
+
+        using longest-first truncation while always preserving all three
+        special tokens.
+
+        The inputs are assumed to already be independently tokenized.
+        """
+
+        CLS_ID = 101
+        SEP_ID = 102
+        PAD_ID = 0
+
+        batch_size = input_ids_1.size(0)
+        device = input_ids_1.device
+
+        if max_length < 3:
+            raise ValueError("max_length must be at least 3")
+
+        merged_ids = []
+        merged_masks = []
+        merged_types = []
+
+        for i in range(batch_size):
+            # Remove padding using the attention masks.
+            ids1 = input_ids_1[i][attention_mask_1[i].bool()].tolist()
+            ids2 = input_ids_2[i][attention_mask_2[i].bool()].tolist()
+
+            # Remove special tokens if SentencePairDataset already added them.
+            if ids1 and ids1[0] == CLS_ID:
+                ids1 = ids1[1:]
+            if ids1 and ids1[-1] == SEP_ID:
+                ids1 = ids1[:-1]
+
+            if ids2 and ids2[0] == CLS_ID:
+                ids2 = ids2[1:]
+            if ids2 and ids2[-1] == SEP_ID:
+                ids2 = ids2[:-1]
+
+            # We need room for:
+            #   [CLS] + sentence1 + [SEP] + sentence2 + [SEP]
+            available = max_length - 3
+
+            # Longest-first truncation, similar to BERT/HuggingFace pair
+            # tokenization: repeatedly remove one token from whichever
+            # sentence is currently longer.
+            while len(ids1) + len(ids2) > available:
+                if len(ids1) > len(ids2):
+                    ids1.pop()
+                else:
+                    ids2.pop()
+
+            # Construct the final pair.
+            merged = (
+                [CLS_ID]
+                + ids1
+                + [SEP_ID]
+                + ids2
+                + [SEP_ID]
+            )
+
+            token_types = (
+                [0] * (len(ids1) + 2)
+                + [1] * (len(ids2) + 1)
+            )
+
+            mask = [1] * len(merged)
+
+            merged_ids.append(merged)
+            merged_masks.append(mask)
+            merged_types.append(token_types)
+
+        # Pad within the batch.
+        batch_max_len = max(len(x) for x in merged_ids)
+
+        padded_ids = []
+        padded_masks = []
+        padded_types = []
+
+        for ids, mask, types in zip(
+            merged_ids,
+            merged_masks,
+            merged_types,
+        ):
+            pad = batch_max_len - len(ids)
+
+            padded_ids.append(ids + [PAD_ID] * pad)
+            padded_masks.append(mask + [0] * pad)
+            padded_types.append(types + [0] * pad)
+
+        return (
+            torch.tensor(padded_ids, dtype=torch.long, device=device),
+            torch.tensor(padded_masks, dtype=torch.long, device=device),
+            torch.tensor(padded_types, dtype=torch.long, device=device),
+        )
+
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
     ):
         """
-        Given a batch of pairs of sentences, outputs logits for detecting the paraphrase types.
-        There are 26 different types of paraphrases.
-        Thus, your output should contain 26 unnormalized logits for each sentence. It will be passed to the sigmoid function
-        during evaluation, and handled as a logit by the appropriate loss function.
-        Dataset: ETPC
+        ETPC 26-way multi-label paraphrase-type classification.
+
+        Cross encoder:
+            [CLS] sentence1 [SEP] sentence2 [SEP]
+            -> BERT
+            -> pooled [CLS]
+            -> 26 logits
         """
 
-        h1 = self.forward(input_ids_1, attention_mask_1)
-        h2 = self.forward(input_ids_2, attention_mask_2)
+        if self.paraphrase_type_mode == "cross":
+            merged_ids, merged_mask, merged_token_type_ids = (
+                self._merge_pair_inputs(
+                    input_ids_1,
+                    attention_mask_1,
+                    input_ids_2,
+                    attention_mask_2,
+                    max_length=self.max_length,
+                )
+            )
 
-        pair_embedding = torch.cat(
-            [h1, h2, torch.abs(h1 - h2), h1 * h2], dim=-1
-        )
+            pooled = self.forward(
+                merged_ids,
+                merged_mask,
+                merged_token_type_ids,
+            )
 
-        pair_embedding = self.dropout(pair_embedding)
+            pooled = self.dropout(pooled)
 
-        return self.paraphrase_type_classifier(pair_embedding)
+            return self.paraphrase_type_classifier_cross(pooled)
+
+        elif self.paraphrase_type_mode == "bi":
+            # Original bi-encoder baseline.
+            h1 = self.forward(input_ids_1, attention_mask_1)
+            h2 = self.forward(input_ids_2, attention_mask_2)
+
+            pair_embedding = torch.cat(
+                [
+                    h1,
+                    h2,
+                    torch.abs(h1 - h2),
+                    h1 * h2,
+                ],
+                dim=-1,
+            )
+
+            pair_embedding = self.dropout(pair_embedding)
+
+            return self.paraphrase_type_classifier_bi_encoder(pair_embedding)
 
 def _init_module(module, std):
     """BERT's original initialization (Devlin et al., 2019)."""
@@ -1369,6 +1519,19 @@ def get_args():
             "0 disables focal loss and reproduces BCE; "
         ),
     )
+
+    parser.add_argument(
+        "--paraphrase_type_mode",
+        type=str,
+        choices=("cross", "bi"),
+        default="cross",
+        help=(
+            "ETPC paraphrase-type encoder. "
+            "'cross' jointly encodes [CLS] sent1 [SEP] sent2 [SEP]; "
+            "'bi' uses the original two-encoder interaction features."
+        ),
+    )
+
 
     args = parser.parse_args()
     if args.sts_mode == "auto":
