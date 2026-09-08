@@ -880,7 +880,339 @@ def run_single_experiment(method, dataset_name, seed, use_gpu):
     print(f"Saved predictions to {output_path}")
 
     return dev_score
+    
+def run_small_improvements(train_dataset, dev_dataset, device):
+    results = []
 
+    # ============================================================
+    # Type Auxiliary Loss
+    # ============================================================
+    print("\n===== Type Auxiliary Loss =====")
+
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    # Create a mapping for all paraphrase types in the training data.
+    types = sorted({
+        x for value in train_dataset["paraphrase_type_ids"].fillna("")
+        for x in re.findall(r"\d+", str(value))
+    })
+    type_to_idx = {x: i for i, x in enumerate(types)}
+
+    # The extra classifier predicts which paraphrase types are present.
+    type_classifier = torch.nn.Linear(model.config.d_model, len(type_to_idx)).to(device)
+    optimizer = torch.optim.AdamW([
+        {"params": model.parameters(), "lr": 3e-6},
+        {"params": type_classifier.parameters(), "lr": 1e-5}
+    ], weight_decay=0.01)
+
+    # Keep the order fixed so the type labels match each batch.
+    train_data = transform_data(train_dataset, shuffle=False)
+    model.train()
+
+    for epoch in range(5):
+        total_loss = 0.0
+
+        for start, batch in enumerate(tqdm(train_data, disable=TQDM_DISABLE)):
+            input_ids = batch[0].to(device)
+            attention_mask = batch[1].to(device)
+            labels = batch[2].to(device)
+            labels = labels.clone()
+            labels[labels == tokenizer.pad_token_id] = -100
+
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+            loss = outputs.loss
+
+            # Use the encoder representation to predict the paraphrase type.
+            hidden = model.model.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+            pooled = (hidden * attention_mask.unsqueeze(-1).float()).sum(1) / attention_mask.sum(1).clamp_min(1).unsqueeze(-1)
+
+            type_targets = torch.zeros(input_ids.size(0), len(type_to_idx), device=device)
+            rows = train_dataset.iloc[start * 4:start * 4 + input_ids.size(0)]
+
+            for i, value in enumerate(rows["paraphrase_type_ids"].fillna("")):
+                for type_id in re.findall(r"\d+", str(value)):
+                    if type_id in type_to_idx:
+                        type_targets[i, type_to_idx[type_id]] = 1.0
+
+            type_loss = F.binary_cross_entropy_with_logits(type_classifier(pooled), type_targets)
+
+            # Keep the type objective smaller than the main generation loss.
+            loss = loss + 0.03 * type_loss
+
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            torch.nn.utils.clip_grad_norm_(type_classifier.parameters(), 1.0)
+            optimizer.step()
+
+            total_loss += loss.item()
+
+        print(f"Epoch {epoch + 1}/5, Avg Loss: {total_loss / len(train_data):.4f}")
+
+    score = evaluate_model(model, dev_dataset, device, tokenizer)
+    results.append(("Type Auxiliary Loss", score))
+
+    # ============================================================
+    # Type-Aware Generation
+    # ============================================================
+    print("\n===== Type-Aware Generation =====")
+
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    # Add special tokens so the model can see the paraphrase types explicitly.
+    type_tokens = sorted({
+        f"TYPE_{x}"
+        for value in train_dataset["paraphrase_type_ids"].fillna("")
+        for x in re.findall(r"\d+", str(value))
+    })
+    tokenizer.add_special_tokens({"additional_special_tokens": type_tokens})
+    model.resize_token_embeddings(len(tokenizer))
+
+    input_texts = []
+    targets = []
+
+    for _, row in train_dataset.iterrows():
+        type_ids = " ".join(
+            f"TYPE_{x}" for x in re.findall(r"\d+", str(row.get("paraphrase_type_ids", "")))
+        )
+        input_texts.append(
+            f"{row['sentence1']} {tokenizer.sep_token} {row.get('sentence1_segment_location', '')} {tokenizer.sep_token} {type_ids}"
+        )
+        targets.append(str(row["sentence2"]))
+
+    encodings = tokenizer(input_texts, padding=True, truncation=True, max_length=256, return_tensors="pt")
+    target_encodings = tokenizer(targets, padding=True, truncation=True, max_length=256, return_tensors="pt")
+    train_tensor = TensorDataset(encodings["input_ids"], encodings["attention_mask"], target_encodings["input_ids"])
+    train_data = DataLoader(train_tensor, batch_size=4, shuffle=True)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-6, weight_decay=0.01)
+
+    model.train()
+
+    for epoch in range(5):
+        total_loss = 0.0
+
+        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+            input_ids, attention_mask, labels = [x.to(device) for x in batch]
+            labels = labels.clone()
+            labels[labels == tokenizer.pad_token_id] = -100
+
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+
+            optimizer.zero_grad()
+            outputs.loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+            total_loss += outputs.loss.item()
+
+        print(f"Epoch {epoch + 1}/5, Avg Loss: {total_loss / len(train_data):.4f}")
+
+    # Evaluate with the same type-aware input format used for training.
+    model.eval()
+    predictions = []
+
+    dev_texts = []
+
+    for _, row in dev_dataset.iterrows():
+        type_ids = " ".join(
+            f"TYPE_{x}" for x in re.findall(r"\d+", str(row.get("paraphrase_type_ids", "")))
+        )
+        dev_texts.append(
+            f"{row['sentence1']} {tokenizer.sep_token} {row.get('sentence1_segment_location', '')} {tokenizer.sep_token} {type_ids}"
+        )
+
+    dev_encodings = tokenizer(dev_texts, padding=True, truncation=True, max_length=256, return_tensors="pt")
+    dev_data = DataLoader(TensorDataset(dev_encodings["input_ids"], dev_encodings["attention_mask"]), batch_size=4)
+
+    with torch.no_grad():
+        for batch in dev_data:
+            input_ids, attention_mask = [x.to(device) for x in batch]
+            outputs = model.generate(input_ids=input_ids, attention_mask=attention_mask, max_length=50, num_beams=5, early_stopping=True)
+            predictions.extend(tokenizer.batch_decode(outputs, skip_special_tokens=True))
+
+    bleu = BLEU()
+    references = dev_dataset["sentence2"].astype(str).tolist()
+    inputs = dev_dataset["sentence1"].astype(str).tolist()
+    bleu_score = bleu.corpus_score(references, [predictions]).score
+    negative_bleu = 100 - bleu.corpus_score(inputs, [predictions]).score
+    score = bleu_score * negative_bleu / 52
+
+    print(f"BLEU Score: {bleu_score}")
+    print(f"Penalized BLEU Score: {score}")
+    results.append(("Type-Aware Generation", score))
+
+    # ============================================================
+    # Reverse Generation
+    # ============================================================
+    print("\n===== Reverse Generation =====")
+
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    # Add reversed sentence pairs to the normal training pairs.
+    reverse_train = train_dataset.copy()
+    reverse_train["sentence1"], reverse_train["sentence2"] = train_dataset["sentence2"].values, train_dataset["sentence1"].values
+    reverse_train = pd.concat([train_dataset, reverse_train], ignore_index=True)
+
+    train_data = transform_data(reverse_train, shuffle=True)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-6, weight_decay=0.01)
+    model.train()
+
+    for epoch in range(5):
+        total_loss = 0.0
+
+        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+            input_ids, attention_mask, labels = [x.to(device) for x in batch]
+            labels = labels.clone()
+            labels[labels == tokenizer.pad_token_id] = -100
+
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+
+            optimizer.zero_grad()
+            outputs.loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+            total_loss += outputs.loss.item()
+
+        print(f"Epoch {epoch + 1}/5, Avg Loss: {total_loss / len(train_data):.4f}")
+
+    score = evaluate_model(model, dev_dataset, device, tokenizer)
+    results.append(("Reverse Generation", score))
+
+    # ============================================================
+    # Regularization
+    # ============================================================
+    print("\n===== Regularization =====")
+
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    train_data = transform_data(train_dataset, shuffle=True)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-6, weight_decay=0.01)
+    model.train()
+
+    for epoch in range(5):
+        total_loss = 0.0
+
+        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+            input_ids, attention_mask, labels = [x.to(device) for x in batch]
+            labels = labels.clone()
+            labels[labels == tokenizer.pad_token_id] = -100
+
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+
+            # Label smoothing makes the model less over-confident.
+            loss = F.cross_entropy(
+                outputs.logits.view(-1, outputs.logits.size(-1)),
+                labels.view(-1),
+                ignore_index=-100,
+                label_smoothing=0.05
+            )
+
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+            total_loss += loss.item()
+
+        print(f"Epoch {epoch + 1}/5, Avg Loss: {total_loss / len(train_data):.4f}")
+
+    score = evaluate_model(model, dev_dataset, device, tokenizer)
+    results.append(("Regularization", score))
+
+    # ============================================================
+    # Reranking
+    # ============================================================
+    print("\n===== Reranking =====")
+
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+
+    train_data = transform_data(train_dataset, shuffle=True)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=3e-6, weight_decay=0.01)
+    model.train()
+
+    for epoch in range(5):
+        total_loss = 0.0
+
+        for batch in tqdm(train_data, disable=TQDM_DISABLE):
+            input_ids, attention_mask, labels = [x.to(device) for x in batch]
+            labels = labels.clone()
+            labels[labels == tokenizer.pad_token_id] = -100
+
+            outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+
+            optimizer.zero_grad()
+            outputs.loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+            total_loss += outputs.loss.item()
+
+        print(f"Epoch {epoch + 1}/5, Avg Loss: {total_loss / len(train_data):.4f}")
+
+    # Generate five candidates and choose the one with the best quality score.
+    model.eval()
+    predictions = []
+
+    for start in range(0, len(dev_dataset), 4):
+        rows = dev_dataset.iloc[start:start + 4]
+        texts = [input_text_from_row(row, tokenizer) for _, row in rows.iterrows()]
+
+        enc = tokenizer(texts, padding=True, truncation=True, max_length=256, return_tensors="pt").to(device)
+
+        with torch.no_grad():
+            outputs = model.generate(
+                **enc,
+                max_length=50,
+                num_beams=5,
+                num_return_sequences=5,
+                early_stopping=True
+            )
+
+        candidates = tokenizer.batch_decode(outputs, skip_special_tokens=True)
+
+        for i, (_, row) in enumerate(rows.iterrows()):
+            source = str(row["sentence1"])
+            group = candidates[i * 5:(i + 1) * 5]
+            scores = []
+
+            for candidate in group:
+                semantic = semantic_similarity(source, candidate)
+                lexical = lexical_variation(source, candidate)
+                syntactic = syntactic_variation(source, candidate)
+                source_words = set(word_tokens(source))
+                target_words = set(word_tokens(candidate))
+                copying = len(source_words & target_words) / len(source_words) if source_words else 0.0
+
+                # Prefer semantic similarity and variation, while reducing copying.
+                scores.append(
+                    0.45 * semantic
+                    + 0.25 * lexical
+                    + 0.20 * syntactic
+                    - 0.10 * copying
+                )
+
+            predictions.append(group[int(np.argmax(scores))])
+
+    references = dev_dataset["sentence2"].astype(str).tolist()
+    inputs = dev_dataset["sentence1"].astype(str).tolist()
+    bleu = BLEU()
+    bleu_score = bleu.corpus_score(references, [predictions]).score
+    negative_bleu = 100 - bleu.corpus_score(inputs, [predictions]).score
+    score = bleu_score * negative_bleu / 52
+
+    print(f"BLEU Score: {bleu_score}")
+    print(f"Penalized BLEU Score: {score}")
+    results.append(("Reranking", score))
+
+    print("\n===== Small Improvements Completed =====")
+    return results
+    
 def finetune_paraphrase_generation(args):
     if args.method == "all":
         methods = ["baseline", "scst", "quality", "twophase"]
