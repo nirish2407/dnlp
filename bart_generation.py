@@ -401,19 +401,25 @@ def evaluate_model(model, test_data, device, tokenizer):
     return penalized_bleu
 
 def normalize_text(text):
+    # Lowercase the text and remove extra spaces.
     return re.sub(r"\s+", " ", str(text).lower()).strip()
 
 
 def word_tokens(text):
+    # Split the sentence into individual words.
     return re.findall(r"\b\w+\b", normalize_text(text))
 
 
 def semantic_similarity(source, target):
+    # Use TF-IDF to measure how similar the two sentences are.
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), lowercase=True)
 
     try:
         vectors = vectorizer.fit_transform([normalize_text(source), normalize_text(target)])
-        return float(np.clip(cosine_similarity(vectors[0:1], vectors[1:2])[0][0], 0.0, 1.0))
+        score = cosine_similarity(vectors[0:1], vectors[1:2])[0][0]
+
+        # Keep the result between 0 and 1.
+        return float(np.clip(score, 0.0, 1.0))
     except ValueError:
         return 0.0
 
@@ -428,6 +434,7 @@ def lexical_variation(source, target):
     source_counts = {}
     target_counts = {}
 
+    # Count how often each word occurs in the source and target.
     for word in source_words:
         source_counts[word] = source_counts.get(word, 0) + 1
 
@@ -436,39 +443,34 @@ def lexical_variation(source, target):
 
     changed = 0
 
+    # Count the source words that were changed in the paraphrase.
     for word, count in source_counts.items():
         changed += count - min(count, target_counts.get(word, 0))
 
+    # Return the proportion of changed source words.
     return float(np.clip(changed / len(source_words), 0.0, 1.0))
 
 
 def simple_pos_tag(word):
     word = word.lower()
 
+    # A small rule-based POS tagger used for comparing sentence structure.
     if word in {"a", "an", "the"}:
         return "DET"
-
     if word in {"i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them"}:
         return "PRON"
-
     if word in {"and", "or", "but", "nor", "so", "yet"}:
         return "CONJ"
-
     if word in {"in", "on", "at", "by", "for", "from", "to", "with", "about", "into", "over", "under"}:
         return "PREP"
-
     if word in {"is", "am", "are", "was", "were", "be", "been", "being", "do", "does", "did", "have", "has", "had"}:
         return "AUX"
-
     if word.endswith("ly"):
         return "ADV"
-
     if word.endswith(("ing", "ed", "en")):
         return "VERB"
-
     if word.endswith(("ous", "ful", "able", "ible", "al", "ive", "ic")):
         return "ADJ"
-
     if word.isdigit():
         return "NUM"
 
@@ -476,12 +478,14 @@ def simple_pos_tag(word):
 
 
 def syntactic_variation(source, target):
+    # Convert both sentences into simple POS sequences.
     source_pos = [simple_pos_tag(word) for word in word_tokens(source)]
     target_pos = [simple_pos_tag(word) for word in word_tokens(target)]
 
     if not source_pos or not target_pos:
         return 0.0
 
+    # Calculate the edit distance between the two POS sequences.
     previous = list(range(len(target_pos) + 1))
 
     for i, token1 in enumerate(source_pos, start=1):
@@ -498,6 +502,7 @@ def syntactic_variation(source, target):
 
     distance = previous[-1]
 
+    # Normalize the distance so the value stays between 0 and 1.
     return float(np.clip(
         distance / max(len(source_pos), len(target_pos), 1),
         0.0,
@@ -510,42 +515,51 @@ def input_text_from_row(row, tokenizer):
     seg_loc = str(row.get("sentence1_segment_location", ""))
     type_ids = str(row.get("paraphrase_type_ids", ""))
 
+    # Build the input used by BART.
     return f"{source} {tokenizer.sep_token} {seg_loc} {tokenizer.sep_token} {type_ids}"
 
 
 def sentence_bleu_score(prediction, reference):
+    # Calculate sentence-level BLEU and convert it to a 0-1 value.
     return BLEU(effective_order=True).sentence_score(
-        prediction,
-        [reference]
+        prediction, [reference]
     ).score / 100.0
 
 
-# ------------------------------------------------------------
-# Reward Function
-# ------------------------------------------------------------
-
 def penalized_bleu_reward(source, prediction, target):
+    # Compare the generated sentence with the target and source.
     target_score = sentence_bleu_score(prediction, target)
     source_score = sentence_bleu_score(prediction, source)
 
+    # Reward target similarity while reducing the reward for copied text.
     return target_score * (1.0 - source_score)
 
 
 def quality_guided_reward(source, prediction, target):
+    # Calculate the different quality signals used by the reward.
     reference_score = sentence_bleu_score(prediction, target)
     source_score = sentence_bleu_score(prediction, source)
     semantic_score = semantic_similarity(source, prediction)
     lexical_score = lexical_variation(source, prediction)
     syntactic_score = syntactic_variation(source, prediction)
 
+    # Penalize outputs that are too close to the source sentence.
     copy_penalty = max(0.0, source_score - 0.15)
 
-    return 0.20 * reference_score + 0.45 * semantic_score + 0.20 * lexical_score + 0.15 * syntactic_score - 0.40 * copy_penalty
+    # Combine all signals into one reward.
+    return (
+        0.20 * reference_score
+        + 0.45 * semantic_score
+        + 0.20 * lexical_score
+        + 0.15 * syntactic_score
+        - 0.40 * copy_penalty
+    )
 # ------------------------------------------------------------
 # Reward Selection
 # ------------------------------------------------------------
 
 def reward_function(source, prediction, target, method):
+    # Select the reward used for the current RL experiment.
     if method == "scst":
         return penalized_bleu_reward(source, prediction, target)
 
@@ -554,36 +568,29 @@ def reward_function(source, prediction, target, method):
 
     raise ValueError(f"Unknown reward method: {method}")
 
-# ------------------------------------------------------------
-# SCST Training
-# ------------------------------------------------------------
 
 def sequence_log_probability(model, input_ids, attention_mask, generated_ids, tokenizer):
-    generated_ids = generated_ids.contiguous()
-    input_ids = input_ids.contiguous()
-    attention_mask = attention_mask.contiguous()
+    # Get the model logits for the generated sequence.
+    outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=generated_ids)
 
-    outputs = model(
-        input_ids=input_ids,
-        attention_mask=attention_mask,
-        labels=generated_ids
-    )
+    # Shift the logits and labels so each token is compared with the next token.
+    logits = outputs.logits[:, :-1, :]
+    labels = generated_ids[:, 1:]
 
-    logits = outputs.logits[:, :-1, :].contiguous()
-    labels = generated_ids[:, 1:].contiguous()
-
+    # Convert logits to log probabilities.
     log_probs = F.log_softmax(logits, dim=-1)
 
-    token_log_probs = log_probs.gather(
-        2,
-        labels.unsqueeze(-1)
-    ).squeeze(-1)
+    # Select the probability of each generated token.
+    token_log_probs = log_probs.gather(2, labels.unsqueeze(-1)).squeeze(-1)
 
+    # Ignore padding tokens when calculating the sequence probability.
     mask = (labels != tokenizer.pad_token_id).float()
 
     return (token_log_probs * mask).sum(1) / mask.sum(1).clamp_min(1.0)
 
+
 def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2, lr=5e-7):
+    # Use a small learning rate because the starting model is already fine-tuned.
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     model.train()
 
@@ -591,6 +598,7 @@ def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2,
         total_loss = 0.0
         steps = 0
 
+        # Process the training examples in batches of four.
         for start in range(0, len(train_dataset), 4):
             batch = train_dataset.iloc[start:start + 4]
 
@@ -598,138 +606,88 @@ def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2,
             targets = batch["sentence2"].astype(str).tolist()
             texts = [input_text_from_row(row, tokenizer) for _, row in batch.iterrows()]
 
-            enc = tokenizer(
-                texts,
-                padding=True,
-                truncation=True,
-                max_length=256,
-                return_tensors="pt"
-            ).to(device)
+            # Tokenize the input sentences.
+            enc = tokenizer(texts, padding=True, truncation=True, max_length=256, return_tensors="pt").to(device)
 
+            # Generate a sampled sequence and a greedy sequence for comparison.
             with torch.no_grad():
-                sampled = model.generate(
-                    **enc,
-                    max_length=50,
-                    do_sample=True,
-                    top_p=0.92,
-                    temperature=0.8,
-                    no_repeat_ngram_size=3
-                )
+                sampled = model.generate(**enc, max_length=50, do_sample=True, top_p=0.92, temperature=0.8, no_repeat_ngram_size=3)
+                greedy = model.generate(**enc, max_length=50, num_beams=5, early_stopping=True)
 
-                greedy = model.generate(
-                    **enc,
-                    max_length=50,
-                    num_beams=5,
-                    early_stopping=True
-                )
+            sampled_texts = tokenizer.batch_decode(sampled, skip_special_tokens=True)
+            greedy_texts = tokenizer.batch_decode(greedy, skip_special_tokens=True)
 
-            sampled_texts = tokenizer.batch_decode(
-                sampled,
-                skip_special_tokens=True
-            )
-
-            greedy_texts = tokenizer.batch_decode(
-                greedy,
-                skip_special_tokens=True
-            )
-
+            # Calculate how much better the sampled output is than the baseline output.
             advantages = []
 
-            for source, target, sampled_text, greedy_text in zip(
-                sources,
-                targets,
-                sampled_texts,
-                greedy_texts
-            ):
-                sampled_reward = reward_function(
-                    source,
-                    sampled_text,
-                    target,
-                    reward_method
-                )
+            for source, target, sampled_text, greedy_text in zip(sources, targets, sampled_texts, greedy_texts):
+                sampled_reward = reward_function(source, sampled_text, target, reward_method)
+                greedy_reward = reward_function(source, greedy_text, target, reward_method)
+                advantages.append(sampled_reward - greedy_reward)
 
-                greedy_reward = reward_function(
-                    source,
-                    greedy_text,
-                    target,
-                    reward_method
-                )
+            advantages = torch.tensor(advantages, dtype=torch.float32, device=device)
 
-                advantages.append(
-                    sampled_reward - greedy_reward
-                )
-
-            advantages = torch.tensor(
-                advantages,
-                dtype=torch.float32,
-                device=device
-            )
-
+            # Normalize the rewards to make the update more stable.
             if advantages.numel() > 1:
-                advantages = (
-                    advantages - advantages.mean()
-                ) / (advantages.std() + 1e-8)
+                advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
 
-            log_probability = sequence_log_probability(
-                model,
-                enc["input_ids"],
-                enc["attention_mask"],
-                sampled,
-                tokenizer
-            )
+            # Get the log probability of the sampled output.
+            log_probability = sequence_log_probability(model, enc["input_ids"], enc["attention_mask"], sampled, tokenizer)
 
+            # Encourage sampled sequences that have a better reward than the baseline.
             loss = -(advantages.detach() * log_probability).mean()
 
             optimizer.zero_grad()
             loss.backward()
 
-            torch.nn.utils.clip_grad_norm_(
-                model.parameters(),
-                1.0
-            )
+            # Prevent very large gradient updates.
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
 
             optimizer.step()
 
             total_loss += loss.item()
             steps += 1
 
-        print(
-            f"{reward_method.upper()} Epoch "
-            f"{epoch + 1}/{epochs}, "
-            f"Avg Loss: {total_loss / max(steps, 1):.6f}"
-        )
+        print(f"{reward_method.upper()} Epoch {epoch + 1}/{epochs}, Avg Loss: {total_loss / max(steps, 1):.6f}")
 
     return model
-
 
 # ------------------------------------------------------------
 #  SCST + Penalized BLEU
 # ------------------------------------------------------------
 
+# SCST with Penalized BLEU reward
 def train_scst(model, train_dataset, tokenizer, device):
     print("\n===== SCST + Penalized BLEU Reward =====")
     return scst_train(model, train_dataset, tokenizer, device, "scst", epochs=2, lr=5e-7)
 
 # ------------------------------------------------------------
-# SCST + Quality-Guided Reward
+#  SCST + Quality Conntrol paraphrase generation BLEU
 # ------------------------------------------------------------
 
+# SCST with the quality-guided reward
 def train_quality_guided(model, train_dataset, tokenizer, device):
     print("\n===== SCST + Quality-Guided Reward =====")
     return scst_train(model, train_dataset, tokenizer, device, "quality", epochs=2, lr=5e-7)
 
-# ------------------------------------------------------------
-# Two-Phase RL
-# ------------------------------------------------------------
+
+# Train with two RL phases one after the other
 def train_two_phase_rl(model, train_dataset, tokenizer, device):
     print("\n===== Two-Phase RL =====")
+
+    # First reduce copying with the Penalized BLEU reward.
     print("Phase 1: SCST + Penalized BLEU")
     model = scst_train(model, train_dataset, tokenizer, device, "scst", epochs=1, lr=5e-7)
+
+    # Then use the quality reward for broader paraphrase variation.
     print("Phase 2: Quality-Guided Reward")
     model = scst_train(model, train_dataset, tokenizer, device, "quality", epochs=1, lr=3e-7)
+
     return model
 
+
 def seed_everything(seed=11711):
+    # Set the random seeds so the experiments are repeatable.
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -738,53 +696,30 @@ def seed_everything(seed=11711):
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
 
+
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=11711)
     parser.add_argument("--use_gpu", action="store_true")
-    parser.add_argument(
-        "--method",
-        type=str,
-        choices=["all", "baseline", "scst", "quality", "twophase"],
-        default="all"
-    )
-    parser.add_argument(
-        "--data",
-        type=str,
-        choices=["etpc", "paranmt", "both"],
-        default="etpc"
-    )
+    parser.add_argument("--method", type=str, choices=["all", "baseline", "scst", "quality", "twophase"], default="all")
+    parser.add_argument("--data", type=str, choices=["etpc", "paranmt", "both"], default="etpc")
     return parser.parse_args()
+
 
 def run_single_experiment(method, dataset_name, seed, use_gpu):
     seed_everything(seed)
 
+    # Use the GPU when it is available and requested.
     device = torch.device("cuda") if use_gpu and torch.cuda.is_available() else torch.device("cpu")
 
-    model = BartForConditionalGeneration.from_pretrained(
-        "facebook/bart-large",
-        local_files_only=True
-    ).to(device)
+    model = BartForConditionalGeneration.from_pretrained("facebook/bart-large", local_files_only=True).to(device)
+    tokenizer = AutoTokenizer.from_pretrained("facebook/bart-large", local_files_only=True)
+    test_dataset = pd.read_csv("data/etpc-paraphrase-generation-test-student.csv")
 
-    tokenizer = AutoTokenizer.from_pretrained(
-        "facebook/bart-large",
-        local_files_only=True
-    )
-
-    test_dataset = pd.read_csv(
-        "data/etpc-paraphrase-generation-test-student.csv"
-    )
-
+    # Prepare the training and development data.
     if dataset_name == "etpc":
-        full_dataset = pd.read_csv(
-            "data/etpc-paraphrase-train.csv"
-        )
-
-        train_dataset, dev_dataset = train_test_split(
-            full_dataset,
-            test_size=0.2,
-            random_state=seed
-        )
+        full_dataset = pd.read_csv("data/etpc-paraphrase-train.csv")
+        train_dataset, dev_dataset = train_test_split(full_dataset, test_size=0.2, random_state=seed)
     else:
         train_dataset, dev_dataset = load_paranmt_training_data(seed)
 
@@ -796,85 +731,39 @@ def run_single_experiment(method, dataset_name, seed, use_gpu):
     print(f"Training samples: {len(train_dataset)}")
     print(f"Development samples: {len(dev_dataset)}")
 
-    train_data = transform_data(
-        train_dataset,
-        shuffle=True
-    )
+    # Start with normal supervised BART training.
+    train_data = transform_data(train_dataset, shuffle=True)
+    model = train_model(model, train_data, dev_dataset, device, tokenizer)
 
-    # Original supervised BART training.
-    model = train_model(
-        model,
-        train_data,
-        dev_dataset,
-        device,
-        tokenizer
-    )
-
+    # Apply the selected RL method after supervised training.
     if method == "scst":
-        model = train_scst(
-            model,
-            train_dataset,
-            tokenizer,
-            device
-        )
-
+        model = train_scst(model, train_dataset, tokenizer, device)
     elif method == "quality":
-        model = train_quality_guided(
-            model,
-            train_dataset,
-            tokenizer,
-            device
-        )
-
+        model = train_quality_guided(model, train_dataset, tokenizer, device)
     elif method == "twophase":
-        model = train_two_phase_rl(
-            model,
-            train_dataset,
-            tokenizer,
-            device
-        )
+        model = train_two_phase_rl(model, train_dataset, tokenizer, device)
 
     print()
     print(f"Evaluation: {dataset_name} - {method}")
 
-    dev_score = evaluate_model(
-        model,
-        dev_dataset,
-        device,
-        tokenizer
-    )
-
+    # Evaluate the final model on the development set.
+    dev_score = evaluate_model(model, dev_dataset, device, tokenizer)
     print(f"{dataset_name} {method} Penalized BLEU: {dev_score:.4f}")
 
+    # Save the trained model.
     model_path = f"bart_generation_{dataset_name}_{method}.pt"
+    torch.save(model.state_dict(), model_path)
 
-    torch.save(
-        model.state_dict(),
-        model_path
-    )
-
-    test_data = transform_data(
-        test_dataset,
-        shuffle=False
-    )
-
-    test_results = test_model(
-        test_data,
-        test_dataset["id"],
-        device,
-        model,
-        tokenizer
-    )
+    # Generate predictions for the test set.
+    test_data = transform_data(test_dataset, shuffle=False)
+    test_results = test_model(test_data, test_dataset["id"], device, model, tokenizer)
 
     if dataset_name == "etpc" and method == "baseline":
         output_path = "predictions/bart/etpc-paraphrase-generation-test-output.csv"
     else:
         output_path = f"predictions/bart/etpc-paraphrase-generation-{dataset_name}-{method}.csv"
 
-    test_results.to_csv(
-        output_path,
-        index=False
-    )
+    test_results.to_csv(output_path, index=False)
 
     print(f"Saved model to {model_path}")
     print(f"Saved predictions to {output_path}")
@@ -1264,4 +1153,6 @@ def finetune_paraphrase_generation(args):
 
 if __name__ == "__main__":
     args = get_args()
+    seed_everything(args.seed)
     finetune_paraphrase_generation(args)
+    
