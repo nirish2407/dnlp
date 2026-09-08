@@ -3319,7 +3319,7 @@ This shows that the methods start from a similar BART training setup. The larger
 
 ### 5.6.2) Additional Improvement Experiments
 
-![BLEU Score Across Training Epochs](/analysis/5_Bart_Paraphrase_Generation/Additional Improvements.png)
+![BLEU Score Across Training Epochs](analysis/5_Bart_Paraphrase_Generation/Additional Implementations.png)
 
 The plot compares the **BART Baseline**, **Type Auxiliary Loss**, **Type-Aware Generation**, **Reverse Generation**, **Regularization**, and **Reranking**.
 
