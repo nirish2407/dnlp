@@ -30,6 +30,9 @@ def legacy_config(**overrides):
         data_dir=".",
         option="finetune",
         local_files_only=True,
+        # The original loop predates the ETPC heads, so its checkpoints hold
+        # none. infer_checkpoint_config sets this the same way in production.
+        build_etpc_heads=False,
     )
     config.update(overrides)
     return SimpleNamespace(**config)

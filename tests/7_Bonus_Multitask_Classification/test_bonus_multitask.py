@@ -116,8 +116,16 @@ class _FakeBert(torch.nn.Module):
         super().__init__()
         self.projection = torch.nn.Linear(1, 768)
 
-    def forward(self, input_ids, attention_mask, token_type_ids=None):
-        return {"pooler_output": self.projection(input_ids[:, :1].float())}
+    def forward(self, input_ids, attention_mask, token_type_ids=None,
+                output_hidden_states=False):
+        # The cosine STS head mean-pools last_hidden_state instead of reading
+        # pooler_output, so the stub has to carry both.
+        pooled = self.projection(input_ids[:, :1].float())
+        hidden = self.projection(input_ids[..., None].float())
+        output = {"pooler_output": pooled, "last_hidden_state": hidden}
+        if output_hidden_states:
+            output["hidden_states"] = [hidden] * 12
+        return output
 
 
 def _small_bert():
@@ -151,6 +159,8 @@ class MultitaskModelTests(unittest.TestCase):
             mt_num_experts=4,
             mt_expert_hidden=192,
             mt_dense_hidden=768,
+            # SST/QQP/STS models carry no ETPC heads.
+            build_etpc_heads=False,
         )
         for key, value in overrides.items():
             setattr(config, key, value)
@@ -245,6 +255,8 @@ class MultitaskModelTests(unittest.TestCase):
             hidden_dropout_prob=0.1,
             para_mode="cross",
             task="qqp",
+            # A Part 1 QQP checkpoint holds no ETPC heads.
+            build_etpc_heads=False,
         )
         first = MultitaskBERT(config)
         second = MultitaskBERT(config)
@@ -254,6 +266,9 @@ class MultitaskModelTests(unittest.TestCase):
         self.assertFalse(any(key.startswith("similarity_classifier") for key in keys))
         self.assertFalse(any(key.startswith("router") for key in keys))
         self.assertFalse(any(".moe." in key for key in keys))
+        self.assertFalse(
+            any(key.startswith("paraphrase_type_classifier") for key in keys)
+        )
 
 
 class EvaluationSafetyTests(unittest.TestCase):
