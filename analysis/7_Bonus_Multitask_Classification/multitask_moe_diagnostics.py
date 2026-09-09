@@ -48,7 +48,7 @@ from moe import (  # noqa: E402
     routing_report,
     set_masked_expert,
 )
-from multitask_classifier import MultitaskBERT  # noqa: E402
+from multitask_classifier import MultitaskBERT, infer_checkpoint_config  # noqa: E402
 
 
 TASKS = ("sst", "qqp", "sts")
@@ -81,7 +81,7 @@ def load_checkpoint(path, device):
         saved = torch.load(path, map_location=device, weights_only=False)
     except TypeError:
         saved = torch.load(path, map_location=device)
-    model = MultitaskBERT(saved["model_config"])
+    model = MultitaskBERT(infer_checkpoint_config(saved))
     model.load_state_dict(saved["model"])
     model = model.to(device).eval()
     if model.mt_arch not in {"omoe", "mmoe", "smoe"}:

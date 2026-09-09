@@ -186,36 +186,36 @@ class MultitaskBERT(nn.Module):
                 dense_hidden=int(getattr(config, "mt_dense_hidden", 768)),
                 dropout_prob=config.hidden_dropout_prob,
             )
-
-        for head in (
-            self.sentiment_classifier,
-            self.similarity_classifier,
-        ):
-            if head is not None:
-                nn.init.normal_(head.weight, mean=0.0, std=0.02)
-                nn.init.zeros_(head.bias)
+        if not self.legacy:
+            for head in (
+                self.sentiment_classifier,
+                self.similarity_classifier,
+            ):
+                if head is not None:
+                    nn.init.normal_(head.weight, mean=0.0, std=0.02)
+                    nn.init.zeros_(head.bias)
 
         self.paraphrase_type_mode = getattr(config, "paraphrase_type_mode", "cross")
         self.max_length = getattr(config, "max_length", 128)
+        if getattr(config, "build_etpc_heads", True):
+            # Original ETPC bi-encoder head.
+            # Kept for baseline/ablation comparison.
+            self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
+                nn.Linear(4 * config.hidden_size, 1024),
+                nn.ReLU(),
+                nn.Dropout(config.hidden_dropout_prob),
+                nn.Linear(1024, N_PARAPHRASE_TYPES),
+            )
 
-        # Original ETPC bi-encoder head.
-        # Kept for baseline/ablation comparison.
-        self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
-            nn.Linear(4 * config.hidden_size, 1024),
-            nn.ReLU(),
-            nn.Dropout(config.hidden_dropout_prob),
-            nn.Linear(1024, N_PARAPHRASE_TYPES),
-        )
-
-        # ETPC cross-encoder head.
-        # Input is the single pooled [CLS] representation from:
-        # [CLS] sentence1 [SEP] sentence2 [SEP]
-        self.paraphrase_type_classifier_cross = nn.Sequential(
-            nn.Linear(BERT_HIDDEN_SIZE, 512),
-            nn.ReLU(),
-            nn.Dropout(config.hidden_dropout_prob),
-            nn.Linear(512, N_PARAPHRASE_TYPES),
-        )
+            # ETPC cross-encoder head.
+            # Input is the single pooled [CLS] representation from:
+            # [CLS] sentence1 [SEP] sentence2 [SEP]
+            self.paraphrase_type_classifier_cross = nn.Sequential(
+                nn.Linear(BERT_HIDDEN_SIZE, 512),
+                nn.ReLU(),
+                nn.Dropout(config.hidden_dropout_prob),
+                nn.Linear(512, N_PARAPHRASE_TYPES),
+            )
 
     def route_representation(self, pooled, task):
         return pooled if self.router is None else self.router(pooled, task)
@@ -722,6 +722,7 @@ def train_multitask(args):
         "bert_dropout": args.bert_dropout,
         "freeze_bert_layers": args.freeze_bert_layers,
         "readout_layer": args.readout_layer,
+        "build_etpc_heads": args.task != "sst",
     }
 
     config = SimpleNamespace(**config)
@@ -821,13 +822,42 @@ def train_multitask(args):
                 b_labels = b_labels.to(device)
 
                 optimizer.zero_grad()
-                logits = model.predict_sentiment(b_ids, b_mask)
-                loss = F.cross_entropy(logits, b_labels.view(-1))
+
+                if args.rdrop_alpha > 0.0:
+                    # Two stochastic forward passes through the same SST model.
+                    logits1 = model.predict_sentiment(b_ids, b_mask)
+                    logits2 = model.predict_sentiment(b_ids, b_mask)
+
+                    labels = b_labels.view(-1)
+
+                    # Standard classification loss.
+                    ce_loss = 0.5 * (
+                        F.cross_entropy(logits1, labels)
+                        + F.cross_entropy(logits2, labels)
+                    )
+
+                    # R-Drop consistency loss.
+                    log_p = F.log_softmax(logits1, dim=-1)
+                    log_q = F.log_softmax(logits2, dim=-1)
+                    p = log_p.exp()
+                    q = log_q.exp()
+
+                    kl_loss = 0.5 * (
+                        F.kl_div(log_p, q, reduction="batchmean")
+                        + F.kl_div(log_q, p, reduction="batchmean")
+                    )
+
+                    loss = ce_loss + args.rdrop_alpha * kl_loss
+
+                else:
+                    # Original SST behaviour.
+                    logits = model.predict_sentiment(b_ids, b_mask)
+                    loss = F.cross_entropy(logits, b_labels.view(-1))
+
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
                 scheduler.step()
-
                 train_loss += loss.item()
                 num_batches += 1
 
@@ -1029,10 +1059,18 @@ def infer_checkpoint_config(saved):
     them apart, so the head set is read back off the stored parameters.
     """
     config = saved["model_config"]
+    keys = set(saved["model"])
+    if not hasattr(config, "build_etpc_heads"):
+        # The ETPC heads are opt-out and default to on, so a checkpoint trained
+        # before they existed would be rebuilt with eight parameters it never
+        # stored, and load_state_dict fails on them. Take the head set from what
+        # the checkpoint actually holds.
+        config.build_etpc_heads = any(
+            k.startswith("paraphrase_type_classifier") for k in keys
+        )
     if getattr(config, "task", None) is not None:
         return config
 
-    keys = set(saved["model"])
     has_sst = any(k.startswith("sentiment_classifier") for k in keys)
     has_sts_head = any(k.startswith("similarity_classifier") for k in keys)
 

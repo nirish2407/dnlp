@@ -701,7 +701,7 @@ def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=11711)
     parser.add_argument("--use_gpu", action="store_true")
-    parser.add_argument("--method", type=str, choices=["all", "baseline", "scst", "quality", "twophase"], default="all")
+    parser.add_argument("--method", type=str, choices=["all", "small", "baseline", "scst", "quality", "twophase"], default="all")
     parser.add_argument("--data", type=str, choices=["etpc", "paranmt", "both"], default="etpc")
     return parser.parse_args()
 
@@ -758,7 +758,7 @@ def run_single_experiment(method, dataset_name, seed, use_gpu):
     test_data = transform_data(test_dataset, shuffle=False)
     test_results = test_model(test_data, test_dataset["id"], device, model, tokenizer)
 
-    if dataset_name == "etpc" and method == "baseline":
+    if dataset_name == "etpc" and method == "scst":
         output_path = "predictions/bart/etpc-paraphrase-generation-test-output.csv"
     else:
         output_path = f"predictions/bart/etpc-paraphrase-generation-{dataset_name}-{method}.csv"
@@ -770,7 +770,7 @@ def run_single_experiment(method, dataset_name, seed, use_gpu):
 
     return dev_score
     
-def run_small_improvements(train_dataset, dev_dataset, device):
+def run_small_improvements(train_dataset, dev_dataset, test_dataset, device):
     results = []
 
     # ============================================================
@@ -970,6 +970,17 @@ def run_small_improvements(train_dataset, dev_dataset, device):
 
     score = evaluate_model(model, dev_dataset, device, tokenizer)
     results.append(("Reverse Generation", score))
+    # Generate predictions for the official ETPC test set.
+    test_data = transform_data(test_dataset, shuffle=False)
+    test_results = test_model(test_data, test_dataset["id"], device, model, tokenizer)
+
+    # Save the final predictions in the required course format.
+    test_results.to_csv(
+        "predictions/bart/etpc-paraphrase-generation-test-output.csv",
+        index=False
+    )
+
+    print("Saved ETPC test predictions to predictions/bart/etpc-paraphrase-generation-test-output.csv")
 
     # ============================================================
     # Regularization
@@ -1114,13 +1125,14 @@ def finetune_paraphrase_generation(args):
             if dataset_name == "etpc":
                 full_dataset = pd.read_csv("data/etpc-paraphrase-train.csv")
                 train_dataset, dev_dataset = train_test_split(full_dataset, test_size=0.2, random_state=args.seed)
+                test_dataset = pd.read_csv("data/etpc-paraphrase-generation-test-student.csv")
             else:
                 train_dataset, dev_dataset = load_paranmt_training_data(args.seed)
+                test_dataset = pd.read_csv("data/etpc-paraphrase-generation-test-student.csv")
 
             device = torch.device("cuda") if args.use_gpu and torch.cuda.is_available() else torch.device("cpu")
-            run_small_improvements(train_dataset, dev_dataset, device)
+            run_small_improvements(train_dataset, dev_dataset, test_dataset, device)
         return
-
     if args.method == "all":
         methods = ["baseline", "scst", "quality", "twophase"]
     else:

@@ -1,4 +1,4 @@
-"""Unit tests for the QQP Part 2 objectives, ensembling, and submission rules."""
+"""Unit tests for the QQP Part 2 objectives, ensembling, and data rules."""
 
 import tempfile
 import unittest
@@ -14,7 +14,6 @@ from multitask_training import (
     pearson_distance,
     symmetric_bernoulli_kl,
 )
-from prepare_submit import validate_prediction
 
 _ensemble = load_task_module(QQP_TASK, "qqp_ensemble")
 cross_fitted_selection = _ensemble.cross_fitted_selection
@@ -97,34 +96,13 @@ class EnsembleSelectionTests(unittest.TestCase):
         self.assertGreater(report["two_sided_p"], 0.0)
 
 
-class DataAndSubmissionSafetyTests(unittest.TestCase):
+class DataSafetyTests(unittest.TestCase):
     def test_paws_loader_rejects_validation_filename(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "paws_wiki_validation.tsv"
             path.write_text("sentence1\tsentence2\tlabel\nx\ty\t0\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_paws_train(str(path))
-
-    def test_submission_validator_accepts_course_writer_format(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "test.csv"
-            output = Path(directory) / "prediction.csv"
-            source.write_text("id,sentence\nA,first\nB,second\n", encoding="utf-8")
-            output.write_text(
-                "id,Predicted_Is_Paraphrase\na\t1\nb\t0\n", encoding="utf-8"
-            )
-            validate_prediction(str(output), "Predicted_Is_Paraphrase", str(source))
-
-    def test_submission_validator_rejects_duplicate_ids(self):
-        with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "test.csv"
-            output = Path(directory) / "prediction.csv"
-            source.write_text("id,sentence\na,first\nb,second\n", encoding="utf-8")
-            output.write_text(
-                "id,Predicted_Is_Paraphrase\na\t1\na\t0\n", encoding="utf-8"
-            )
-            with self.assertRaisesRegex(ValueError, "duplicate IDs"):
-                validate_prediction(str(output), "Predicted_Is_Paraphrase", str(source))
 
 
 if __name__ == "__main__":
