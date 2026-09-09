@@ -12,7 +12,7 @@ epochs with a gentle recipe built for a warm start.
 
 ## Contents
 
-- [Outcome](#outcome) — the headline numbers
+- [Outcome](#outcome) — the headline  numbers
 - [Architecture](#architecture) — what the baseline computes and what Part 2 changes
 - [Experimental protocol](#experimental-protocol)
 - [Experiments](#experiments) — one question per subsection, in the order they were actually asked
@@ -789,6 +789,18 @@ python multitask_classifier.py \
 # The full analysis suite behind Experiments 1-5
 python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py \
     --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
+
+# The rank-reduced, random-init variant of Experiment 4's linear alignment
+# (rank 64/128/256 plus the completing full-rank point, all on the pretrained
+# checkpoint's layer-12 CLS representation)
+for RANK in 64 128 256; do
+    python analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
+        --checkpoints pretrained --layer 12 --pooling cls \
+        --rank $RANK --no-identity_init --use_gpu
+done
+python analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
+    --checkpoints pretrained --layer 12 --pooling cls \
+    --no-identity_init --use_gpu
 
 # Seed replicates and the layer-11 ablation (Experiments 6 and 7)
 sbatch scripts/2_Semantic_Textual_Similarity/run_eval_checkpoints.sh

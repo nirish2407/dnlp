@@ -26,16 +26,15 @@ cd ~/dnlp
 
 # ----------------------------------------------------------------------------
 # Linear alignment probe against the real 0.4636 baseline checkpoint
-# (models/finetune-10-1e-05-sts.pt, 10 epochs, pooler_output). Verified locally:
-# this checkpoint's own pooler_output readout gives dev pearson 0.4636, matching
-# predictions/bert/sts-similarity-dev-output.csv exactly -- it is also the exact
-# checkpoint every OTHER analysis script in this project defaults to
+# (models/finetune-10-1e-05-sts.pt, 10 epochs, pooler_output, tag "part1" in
+# CHECKPOINT_REGISTRY). Verified locally: this checkpoint's own pooler_output
+# readout gives dev pearson 0.4636, matching
+# predictions/bert/sts-similarity-test-output.csv exactly -- it is also the
+# exact checkpoint every OTHER analysis script in this project defaults to
 # (layer_analysis.py, pooling_geometry_analysis.py, lexical_baseline_check.py,
-# residualized_probe_analysis.py all default --checkpoint to this same path), so
-# this is the first time the alignment probe has been run against the same
-# checkpoint the rest of the project's "finetuned" results describe -- every
-# existing linear_alignment_*.json before this was --pretrained_only or
-# --random_init.
+# residualized_probe_analysis.py all default --checkpoints to this same tag),
+# so this fills a gap: every linear_alignment_*.json committed so far is
+# --checkpoints pretrained or --checkpoints random_init, never part1.
 #
 # Two bugs fixed before this run:
 #   1. main() used to silently switch identity_init off whenever --rank was set,
@@ -45,11 +44,11 @@ cd ~/dnlp
 #      prints an explicit warning rather than silently matching raw_cosine_* (this
 #      is what happened for the random-init-BERT run: W never left the identity).
 #
-# This run's tag is "finetuned" (neither --pretrained_only nor --random_init),
-# so attach_reference_numbers() pulls plain_probe_spearman / residual_probe_spearman
-# / lexical_floor_spearman from analysis/2_Semantic_Textual_Similarity/diag/residual_probe_finetuned.json -- which was
-# ALSO computed against this exact checkpoint, so those copied fields are now
-# correctly matched for the first time (no mismatch caveat needed here anymore).
+# This run's tag is "part1", so attach_reference_numbers() pulls
+# plain_probe_spearman / residual_probe_spearman / lexical_floor_spearman from
+# analysis/2_Semantic_Textual_Similarity/diag/residual_probe_part1.json --
+# which was ALSO computed against this exact checkpoint, so those copied
+# fields are correctly matched.
 # ----------------------------------------------------------------------------
 
 CKPT=models/finetune-10-1e-05-sts.pt
@@ -61,7 +60,7 @@ fi
 # Full rank, identity init (default) -- the primary result: how much does a
 # linear map improve raw cosine at layer 12 CLS for the REAL baseline model.
 python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
-    --checkpoint "$CKPT" \
+    --checkpoints part1 \
     --use_gpu \
     --layer 12 --pooling cls
 
@@ -71,7 +70,7 @@ for RANK in 64 128 256; do
     echo ""
     echo "=== rank $RANK (random init) ==="
     python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
-        --checkpoint "$CKPT" \
+        --checkpoints part1 \
         --use_gpu \
         --layer 12 --pooling cls \
         --rank $RANK --no-identity_init
@@ -82,7 +81,7 @@ done
 echo ""
 echo "=== full rank (random init) -- completes the fair sweep ==="
 python -u analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
-    --checkpoint "$CKPT" \
+    --checkpoints part1 \
     --use_gpu \
     --layer 12 --pooling cls \
     --no-identity_init
