@@ -1,5 +1,6 @@
 import torch
 import numpy as np
+from optimizer import AdamW
 import torch.nn.functional as F
 
 N_PARAPHRASE_TYPES = 26
@@ -83,3 +84,65 @@ def multilabel_focal_loss(
         return loss
 
     raise ValueError(f"Unknown reduction: {reduction}")
+
+def build_etpc_optimizer(model, bert_lr, head_lr, weight_decay):
+    """
+    ETPC-specific AdamW optimizer.
+
+    Pretrained BERT uses a smaller learning rate because its parameters
+    already contain useful pretrained representations.
+
+    The newly initialized ETPC classifier uses a larger learning rate
+    so that it can adapt quickly to the paraphrase-type task.
+
+    Biases and LayerNorm parameters do not receive weight decay.
+    """
+
+    no_decay = ("bias", "layer_norm", "LayerNorm")
+
+    bert_decay = []
+    bert_no_decay = []
+    head_decay = []
+    head_no_decay = []
+
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+
+        is_no_decay = any(k in name for k in no_decay)
+
+        if name.startswith("bert."):
+            if is_no_decay:
+                bert_no_decay.append(param)
+            else:
+                bert_decay.append(param)
+        elif name.startswith("paraphrase_type_classifier_"):
+            if is_no_decay:
+                head_no_decay.append(param)
+            else:
+                head_decay.append(param)
+
+    return AdamW(
+        [
+            {
+                "params": bert_decay,
+                "lr": bert_lr,
+                "weight_decay": weight_decay,
+            },
+            {
+                "params": bert_no_decay,
+                "lr": bert_lr,
+                "weight_decay": 0.0,
+            },
+            {
+                "params": head_decay,
+                "lr": head_lr,
+                "weight_decay": weight_decay,
+            },
+            {
+                "params": head_no_decay,
+                "lr": head_lr,
+                "weight_decay": 0.0,
+            },
+        ]
+    )

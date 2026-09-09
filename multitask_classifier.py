@@ -795,6 +795,20 @@ def train_multitask(args):
     best_epoch = 0
     epochs_without_improvement = 0
 
+    if args.task == "etpc":
+
+        optimizer = build_etpc_optimizer(
+            model,
+            bert_lr=args.etpc_bert_lr,
+            head_lr=args.etpc_head_lr,
+            weight_decay=args.weight_decay,
+        )
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            optimizer,
+            lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps) if args.warmup_steps > 0 else 1.0,
+        )
+
     print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
     if args.patience > 0:
         print(f"Early stopping enabled: patience={args.patience} epochs.", flush=True)
@@ -915,6 +929,7 @@ def train_multitask(args):
                 loss.backward()
 
                 optimizer.step()
+                scheduler.step()
 
                 train_loss += loss.item()
 
@@ -1539,6 +1554,19 @@ def get_args():
         ),
     )
 
+    parser.add_argument(
+        "--etpc_bert_lr",
+        type=float,
+        default=1e-5,
+        help="learning rate for pretrained BERT parameters during ETPC fine-tuning",
+    )
+
+    parser.add_argument(
+        "--etpc_head_lr",
+        type=float,
+        default=1e-4,
+        help="learning rate for the newly initialized ETPC classifier head",
+    )
 
     args = parser.parse_args()
     if args.sts_mode == "auto":
