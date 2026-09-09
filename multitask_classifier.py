@@ -197,25 +197,25 @@ class MultitaskBERT(nn.Module):
 
         self.paraphrase_type_mode = getattr(config, "paraphrase_type_mode", "cross")
         self.max_length = getattr(config, "max_length", 128)
+        if getattr(config, "build_etpc_heads", True):
+            # Original ETPC bi-encoder head.
+            # Kept for baseline/ablation comparison.
+            self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
+                nn.Linear(4 * config.hidden_size, 1024),
+                nn.ReLU(),
+                nn.Dropout(config.hidden_dropout_prob),
+                nn.Linear(1024, N_PARAPHRASE_TYPES),
+            )
 
-        # Original ETPC bi-encoder head.
-        # Kept for baseline/ablation comparison.
-        self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
-            nn.Linear(4 * config.hidden_size, 1024),
-            nn.ReLU(),
-            nn.Dropout(config.hidden_dropout_prob),
-            nn.Linear(1024, N_PARAPHRASE_TYPES),
-        )
-
-        # ETPC cross-encoder head.
-        # Input is the single pooled [CLS] representation from:
-        # [CLS] sentence1 [SEP] sentence2 [SEP]
-        self.paraphrase_type_classifier_cross = nn.Sequential(
-            nn.Linear(BERT_HIDDEN_SIZE, 512),
-            nn.ReLU(),
-            nn.Dropout(config.hidden_dropout_prob),
-            nn.Linear(512, N_PARAPHRASE_TYPES),
-        )
+            # ETPC cross-encoder head.
+            # Input is the single pooled [CLS] representation from:
+            # [CLS] sentence1 [SEP] sentence2 [SEP]
+            self.paraphrase_type_classifier_cross = nn.Sequential(
+                nn.Linear(BERT_HIDDEN_SIZE, 512),
+                nn.ReLU(),
+                nn.Dropout(config.hidden_dropout_prob),
+                nn.Linear(512, N_PARAPHRASE_TYPES),
+            )
 
     def route_representation(self, pooled, task):
         return pooled if self.router is None else self.router(pooled, task)
@@ -722,6 +722,7 @@ def train_multitask(args):
         "bert_dropout": args.bert_dropout,
         "freeze_bert_layers": args.freeze_bert_layers,
         "readout_layer": args.readout_layer,
+        "build_etpc_heads": args.task != "sst",
     }
 
     config = SimpleNamespace(**config)

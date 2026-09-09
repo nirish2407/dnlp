@@ -150,33 +150,43 @@ The project data contains 7,898 training examples, 1,974 development examples, a
 
 ## 1.2) Training and Execution
 
-The Part 1 SST baseline can be executed with:
+For the final Part 2 comparison, we use a tuned SST baseline with learning rate 2e-5, batch size 64, 5 epochs, seed 11711, and R Drop disabled.
+
+### SST baseline
 
 ```bash
 python multitask_classifier.py \
-  --option finetune \
-  --task sst \
-  --epochs 8 \
-  --use_gpu \
-  --local_files_only
-```
-
-The final Part 2 configuration can be executed with:
-
-```bash
-python multitask_classifier.py \
+  --engine legacy \
   --option finetune \
   --task sst \
   --epochs 5 \
   --lr 2e-5 \
   --batch_size 64 \
+  --seed 11711 \
+  --rdrop_alpha 0.0 \
   --use_gpu \
   --local_files_only
 ```
 
-The default random seed is 11711.
+### Final R Drop model
 
-## 1.3) Baseline Implementation Part 01
+```bash
+python multitask_classifier.py \
+  --engine legacy \
+  --option finetune \
+  --task sst \
+  --epochs 5 \
+  --lr 2e-5 \
+  --batch_size 64 \
+  --seed 11711 \
+  --rdrop_alpha 1.0 \
+  --use_gpu \
+  --local_files_only
+```
+
+The random seed used for the final comparison is 11711.
+
+## 1.3) Baseline Implementation
 
 The baseline uses a pretrained BERT model for five class sentiment classification. Each sentence is passed through BERT and the `pooler_output` representation is used as the sentence representation.
 
@@ -193,55 +203,48 @@ During fine tuning, all BERT parameters are updated together with the sentiment 
 | Classification layer | Linear 768 → 5 |
 | Dropout probability | 0.3 |
 | Optimizer | AdamW |
-| Learning rate | 1e-5 |
+| Learning rate | 2e-5 |
 | Batch size | 64 |
-| Number of epochs | 8 |
+| Number of epochs | 5 |
 | Loss function | Cross Entropy |
 | Random seed | 11711 |
+| R Drop | Disabled |
 
 ### 1.3.2) Training Procedure
 
-The baseline model is trained for 8 epochs. For each batch, the sentence is first passed through BERT to obtain the pooled CLS representation. Dropout is then applied before the representation is passed to the linear classifier. The classifier produces one score for each of the five sentiment classes.
+For each batch, the sentence is passed through BERT to obtain the pooled CLS representation. Dropout is applied before the representation is passed to the linear classifier. The classifier produces one score for each of the five sentiment classes.
 
 Cross Entropy loss is calculated using the correct sentiment label. Backpropagation is then used to calculate the gradients and AdamW updates the model parameters.
 
-After every epoch, training accuracy and development accuracy are calculated. A new checkpoint is saved only when development accuracy improves. Training still continues for all requested epochs, but the checkpoint with the best development result is kept for the final evaluation.
+After every epoch, training accuracy and development accuracy are calculated. A new checkpoint is saved only when development accuracy improves. Training continues for all requested epochs, but the checkpoint with the best development result is kept for final evaluation.
 
 ### 1.3.3) Baseline Results
 
+The tuned baseline uses learning rate 2e-5 with R Drop disabled.
+
 | Epoch | Training Loss | Training Accuracy | Development Accuracy |
-|------:|-------------:|------------------:|--------------------:|
-| 1 | 1.413 | 0.505 | 0.477 |
-| 2 | 1.120 | 0.602 | 0.507 |
-| 3 | 0.980 | 0.666 | **0.530** |
-| 4 | 0.874 | 0.722 | 0.528 |
-| 5 | 0.754 | 0.796 | 0.527 |
-| 6 | 0.658 | 0.835 | 0.520 |
-| 7 | 0.555 | 0.855 | 0.511 |
-| 8 | 0.460 | 0.903 | 0.503 |
+|------:|-------------:|------------------:|---------------------:|
+| 1 | 1.342 | 0.525 | 0.468 |
+| 2 | 1.053 | 0.652 | 0.522 |
+| 3 | 0.882 | 0.757 | **0.530** |
+| 4 | 0.742 | 0.830 | 0.526 |
+| 5 | 0.581 | 0.860 | 0.509 |
 
-The best development accuracy was **0.530** at epoch 3. The checkpoint from this epoch was saved and later used for evaluation.
+The best development accuracy was **0.530** at epoch 3.
 
-After epoch 3, training accuracy continued to increase from 0.666 to 0.903. At the same time, development accuracy decreased from 0.530 to 0.503. This shows that the model was learning the training examples more closely without improving on unseen development examples. This behaviour indicates overfitting.
-
+After epoch 3, training accuracy continued to increase while development accuracy decreased. This shows that the model was fitting the training data more strongly without improving on unseen development examples.
 
 ## 1.4) Experiments Part 02
 
-The main issue observed in the baseline was overfitting. Development accuracy reached its highest value at epoch 3 while training accuracy continued to increase during the remaining epochs.
+The main issue was overfitting. The development score reached its best value before the end of training while training accuracy continued to rise.
 
-The Part 2 experiments therefore explored different ways to improve generalization and development accuracy. We tested regularization, learning rate scheduling, layer specific optimization, a larger classification head, alternative sentence representations, and hyperparameter tuning.
+The Part 2 experiments therefore explored different ways to improve generalization. We tested regularization, learning rate scheduling, layer specific optimization, a larger classification head, alternative sentence representations, hyperparameter tuning, and R Drop.
 
 ### 1.4.1) Regularization and Learning Rate Scheduling
 
 The first experiments focused on reducing overfitting.
 
-Label smoothing was tested because standard Cross Entropy encourages the model to place most of its probability on one class. A softer target can reduce overconfidence.
-
-Gradient clipping was also tested to limit very large updates during fine tuning.
-
-A warmup and linear decay schedule was tested to change the learning rate during training instead of keeping it constant.
-
-Stronger dropout was tested because the baseline already showed a growing gap between training and development accuracy.
+Label smoothing was tested to reduce overconfidence. Gradient clipping was tested to limit very large gradient updates. A warmup and linear decay schedule was tested to change the learning rate during training. Stronger dropout was also tested.
 
 | Configuration | Best Development Accuracy |
 |---|---:|
@@ -250,17 +253,11 @@ Stronger dropout was tested because the baseline already showed a growing gap be
 | Label smoothing 0.05 with gradient clipping | 0.527 |
 | Dropout 0.5 with 5 epochs | 0.521 |
 
-None of these configurations improved over the baseline result of 0.530.
-
-The experiments showed that stronger regularization did not automatically solve the overfitting problem. In particular, increasing dropout to 0.5 reduced development accuracy to 0.521. This suggested that too much regularization could also remove useful information from the model.
+None of these configurations improved over the 0.530 baseline.
 
 ### 1.4.2) Layer Wise Learning Rate Decay
 
-Lower BERT layers generally capture more general language information while upper layers are closer to the final prediction task.
-
-We therefore tested smaller learning rates for the lower layers and larger learning rates for the upper layers. The goal was to preserve useful pretrained representations while allowing the upper part of BERT to adapt more strongly to sentiment classification.
-
-This experiment was tested together with label smoothing 0.05.
+We tested smaller learning rates for lower BERT layers and larger learning rates for upper layers.
 
 | Layer Group | Learning Rate |
 |---|---:|
@@ -272,45 +269,25 @@ This experiment was tested together with label smoothing 0.05.
 |---|---:|
 | Layer wise learning rate decay with label smoothing 0.05 | 0.527 |
 
-The development accuracy reached 0.527 and therefore remained below the baseline.
-
-The experiment reduced how aggressively the whole BERT model was updated, but this did not lead to better generalization on the SST development set.
+The development accuracy reached 0.527 and remained below the baseline.
 
 ### 1.4.3) MLP Classification Head
 
-The baseline uses only one linear classification layer. We tested whether adding an additional hidden layer could learn more complex relationships between the five sentiment classes.
-
-The classification head was changed from:
-
-```text
-768 → 5
-```
-
-to:
+The baseline uses one linear classification layer. We tested a larger head to check whether more model capacity could improve sentiment prediction.
 
 ```text
 768 → 256 → ReLU → 5
 ```
 
-This experiment was tested together with layer wise learning rates.
-
 | Configuration | Best Development Accuracy |
 |---|---:|
 | MLP head with layer wise learning rates | 0.522 |
 
-The larger classification head did not improve the result. Development accuracy decreased to 0.522.
-
-This experiment showed that adding more model capacity did not help this task. The simple linear classifier was already sufficient for the BERT representation and the additional parameters did not improve generalization.
+The larger classification head did not improve the result.
 
 ### 1.4.4) Mean Pooling over Token Representations
 
-The baseline uses `pooler_output`, which is based on the CLS representation. We wanted to test whether information from all tokens in the sentence could provide a stronger sentiment representation.
-
-Mean pooling averages the final BERT representations of all valid tokens while ignoring padding tokens.
-
-Two versions were tested.
-
-The first version changed the shared `forward()` function. The second version applied mean pooling only inside `predict_sentiment()` so that the representation change was limited to SST.
+The baseline uses `pooler_output`, which is based on the CLS representation. We tested whether averaging information from all valid tokens could provide a stronger sentiment representation.
 
 | Configuration | Best Development Accuracy |
 |---|---:|
@@ -319,15 +296,9 @@ The first version changed the shared `forward()` function. The second version ap
 
 Neither version improved over the baseline.
 
-This suggests that averaging all token representations did not provide a stronger sentiment signal than the original pooled representation in this setup.
-
 ### 1.4.5) Raw Final Layer CLS Representation
 
-The baseline uses `pooler_output`, which applies an additional transformation to the CLS representation.
-
-We tested the raw CLS representation directly from the final BERT hidden state. The goal was to check whether removing the additional pooling transformation would provide a better representation for sentiment classification.
-
-The representation was taken from:
+We also tested the raw CLS representation from the final BERT hidden state.
 
 ```python
 outputs["last_hidden_state"][:, 0, :]
@@ -337,78 +308,80 @@ outputs["last_hidden_state"][:, 0, :]
 |---|---:|
 | Raw CLS from `last_hidden_state` | 0.528 |
 
-The raw CLS representation reached a development accuracy of 0.528. This remained slightly below the baseline result of 0.530.
+The raw CLS representation remained slightly below the baseline.
 
-The experiment suggests that removing the additional pooling transformation did not improve sentiment classification in our setup.
 
-### 1.4.6) Hyperparameter Optimization
+### 1.4.6) R Drop Regularization
 
-After the architecture and regularization experiments did not improve the baseline, we returned to the original simple model and focused on its training configuration.
+The strongest Part 2 result came from R Drop.
 
-The project description notes that the provided default hyperparameters do not necessarily give the best result and suggests varying the learning rate and performing hyperparameter search.
+During training, the same SST batch is passed through the model twice while dropout is active. Since dropout randomly removes different activations in each pass, the two predictions are slightly different.
 
-The baseline used:
+Cross Entropy is calculated for both predictions and averaged. A consistency loss is then added so that the two prediction distributions stay close to each other.
+
+The final loss is:
 
 ```text
-Learning rate = 1e-5
-Batch size = 64
+classification loss + alpha × consistency loss
 ```
 
-We first increased the learning rate to 2e-5 and reduced the batch size to 32.
+For the final experiment we used:
 
-#### Learning Rate 2e-5 and Batch Size 32
+| Parameter | Configuration |
+|---|---|
+| Learning rate | 2e-5 |
+| Batch size | 64 |
+| Epochs | 5 |
+| Dropout | 0.3 |
+| R Drop alpha | 1.0 |
+| Random seed | 11711 |
+| Optimizer | AdamW |
+| Weight decay | 0.0 |
+| Trainable parameters | 109,487,622 |
 
-| Epoch | Training Loss | Training Accuracy | Development Accuracy |
-|------:|-------------:|------------------:|--------------------:|
-| 1 | 1.260 | 0.555 | 0.481 |
-| 2 | 0.983 | 0.738 | **0.532** |
-| 3 | 0.760 | 0.851 | 0.523 |
-| 4 | 0.556 | 0.897 | 0.508 |
-| 5 | 0.381 | 0.932 | 0.514 |
-
-This configuration reached **0.532** at epoch 2.
-
-We then reduced the learning rate slightly while keeping batch size 32.
-
-| Learning Rate | Batch Size | Epochs | Best Development Accuracy |
-|---:|---:|---:|---:|
-| 2e-5 | 32 | 5 | 0.532 |
-| 1.5e-5 | 32 | 4 | 0.532 |
-
-Both configurations reached the same best development accuracy.
-
-We then returned to the original batch size of 64 while keeping the higher learning rate of 2e-5.
-
-#### Learning Rate 2e-5 and Batch Size 64
+The result was:
 
 | Epoch | Training Loss | Training Accuracy | Development Accuracy |
-|------:|-------------:|------------------:|--------------------:|
-| 1 | 1.295 | 0.571 | 0.494 |
-| 2 | 1.021 | 0.668 | 0.519 |
-| 3 | 0.841 | 0.782 | 0.518 |
-| 4 | 0.691 | 0.837 | **0.533** |
-| 5 | 0.535 | 0.896 | 0.521 |
+|------:|-------------:|------------------:|---------------------:|
+| 1 | 1.365 | 0.548 | 0.488 |
+| 2 | 1.066 | 0.671 | 0.531 |
+| 3 | 0.896 | 0.771 | 0.534 |
+| 4 | 0.747 | 0.846 | **0.536** |
+| 5 | 0.601 | 0.899 | 0.517 |
 
-The highest observed development accuracy was **0.533** at epoch 4.
+The best development accuracy was **0.536** at epoch 4.
 
-The baseline and final configurations differ mainly in the learning rate:
+Compared with the directly comparable baseline without R Drop, development accuracy increased from **0.530 to 0.536**.
 
-| Parameter | Baseline | Best Part 2 Model |
-|---|---:|---:|
-| Learning rate | 1e-5 | 2e-5 |
-| Batch size | 64 | 64 |
-| Training epochs | 8 | 5 |
-| Best development accuracy | 0.530 | **0.533** |
+This is an absolute improvement of **0.006**, or **0.6 percentage points**.
 
-The most useful change was therefore increasing the learning rate from 1e-5 to 2e-5 while keeping the original batch size of 64.
+The architecture stays simple. The improvement comes from making the model more consistent under dropout instead of adding a larger classifier or changing the BERT representation.
 
-Reducing the number of requested epochs from 8 to 5 also avoided unnecessary later training. However, checkpoint selection was still based on development accuracy, so the best epoch was kept automatically.
+R Drop requires two forward passes during training. This increased training time from about 18 seconds per epoch to about 33 seconds per epoch in our runs.
 
-### 1.4.7) Random Seed Experiment
+### 1.4.7) R Drop Alpha 0.5 Experiment
 
-We also tested whether the result changed when the random seed was changed.
+We also tested a smaller R Drop weight of `alpha = 0.5`.
 
-The seed experiments used learning rate 2e-5, batch size 32, and 5 epochs.
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+|------:|-------------:|------------------:|---------------------:|
+| 1 | 1.347 | 0.557 | 0.502 |
+| 2 | 1.036 | 0.660 | 0.519 |
+| 3 | 0.855 | 0.788 | 0.518 |
+| 4 | 0.696 | 0.856 | **0.529** |
+| 5 | 0.545 | 0.930 | 0.521 |
+
+The best development accuracy was **0.529** at epoch 4.
+
+This run was completed before the SST only ETPC head isolation was added. It therefore used 113,068,090 trainable parameters instead of 109,487,622.
+
+The additional ETPC parameters were not used by the SST forward pass, but their initialization changed the random number state. For this reason, this result is kept as an exploratory experiment and is not treated as a fully controlled comparison with the final alpha 1.0 run.
+
+The final controlled result remains the alpha 1.0 run with 109,487,622 trainable parameters and a best development accuracy of 0.536.
+
+### 1.4.8) Random Seed Experiment
+
+Earlier experiments also tested whether changing the random seed affected the result.
 
 | Seed | Best Development Accuracy |
 |---:|---:|
@@ -416,17 +389,16 @@ The seed experiments used learning rate 2e-5, batch size 32, and 5 epochs.
 | 2026 | 0.530 |
 | 42 | 0.517 |
 
-Seeds 11711 and 2026 produced similar results, while seed 42 performed noticeably worse.
+The results show that SST fine tuning is sensitive to randomness. Small differences in development accuracy should therefore be interpreted carefully.
 
-This shows that SST fine tuning is sensitive to randomness. Small differences in accuracy should therefore be interpreted carefully.
+For the final R Drop comparison, seed 11711 was used for both the baseline and the improved model.
 
-For the final model, seed 11711 was kept. This is also the default seed used for the baseline.
 
 ## 1.5) Summary of All Experiments
 
 | Experiment | Main Configuration | Best Dev Accuracy |
 |---|---|---:|
-| Baseline Part 01 | `pooler_output`, linear classifier, lr 1e-5, batch 64 | 0.530 |
+| Tuned SST baseline | lr 2e-5, batch 64, 5 epochs, alpha 0.0 | 0.530 |
 | Label smoothing | smoothing 0.1 | 0.528 |
 | Learning rate scheduler | 10 percent warmup followed by linear decay | 0.525 |
 | Label smoothing with clipping | smoothing 0.05 with gradient clipping | 0.527 |
@@ -436,27 +408,28 @@ For the final model, seed 11711 was kept. This is also the default seed used for
 | Mean pooling in `forward()` | average valid token representations | 0.527 |
 | Mean pooling only for SST | average valid token representations in `predict_sentiment()` | 0.525 |
 | Raw CLS representation | raw CLS from `last_hidden_state` | 0.528 |
-| Learning rate tuning | lr 2e-5, batch 32, 5 epochs | 0.532 |
-| Learning rate tuning | lr 1.5e-5, batch 32, 4 epochs | 0.532 |
-| **Best Part 2 configuration** | **lr 2e-5, batch 64, 5 epochs** | **0.533** |
+| R Drop alpha 0.5 exploratory run | lr 2e-5, batch 64, 5 epochs | 0.529 |
+| **Final Part 2 model with R Drop** | **lr 2e-5, batch 64, 5 epochs, alpha 1.0** | **0.536** |
 
 ## 1.6) Analysis
 
-The Part 1 baseline already performed well and reached a development accuracy of 0.530. This was slightly above the official reference mean of 0.526 provided in the project description.
+The tuned SST baseline reached a development accuracy of 0.530 with learning rate 2e-5, batch size 64, 5 epochs, and seed 11711.
 
-However, the training curve showed clear overfitting. The best development result appeared at epoch 3. After this point, training accuracy continued to increase while development accuracy decreased. By epoch 8, training accuracy had reached 0.903 while development accuracy had fallen to 0.503.
+Several Part 2 experiments were tested before the final model. Label smoothing, stronger dropout, learning rate scheduling, layer wise learning rates, a larger MLP head, mean pooling, and the raw final layer CLS representation did not improve over the baseline.
 
-For Part 2, we tested several approaches to understand which changes could improve this behaviour.
+The alpha 0.5 R Drop experiment reached 0.529. Since this run happened before the SST only ETPC head isolation, it is treated as exploratory rather than as the final controlled comparison.
 
-The regularization experiments included label smoothing, gradient clipping, stronger dropout, and learning rate scheduling. These methods did not improve development accuracy. Stronger dropout produced one of the weakest results at 0.521.
+The final comparison keeps the same SST architecture and the same training configuration while changing the R Drop setting.
 
-We also tested changes to the model itself. A larger MLP classification head reached 0.522. Mean pooling reached 0.527 when applied in the shared forward function and 0.525 when applied only to SST. Using the raw final layer CLS representation reached 0.528. These results suggest that changing the sentence representation or increasing classifier complexity was not more useful than the original simple baseline.
+With R Drop disabled, the model reached **0.530** development accuracy.
 
-The most successful direction was hyperparameter tuning. Increasing the learning rate from 1e-5 to 2e-5 while keeping batch size 64 produced the highest development accuracy of **0.533**.
+With R Drop enabled using `alpha = 1.0`, the model reached **0.536** development accuracy.
 
-The seed experiments also showed that BERT fine tuning on SST can vary between runs. Seed 42 reached only 0.517 while seeds 11711 and 2026 produced results around 0.530. This means that small differences between configurations should be interpreted carefully.
+The best R Drop result appeared at epoch 4.
 
-Overall, the experiments showed that the original simple architecture was already strong for this task. Increasing model complexity did not improve the result. Careful tuning of the training configuration, especially the learning rate, was more useful than changing the BERT representation or classification architecture.
+This suggests that improving consistency under dropout was more useful than increasing classifier complexity or changing the sentence representation.
+
+The final SST model therefore keeps the original simple BERT architecture and uses R Drop as the main Part 2 improvement. The final best development accuracy is **0.536**.
 
 # 2) Semantic Textual Similarity (STS)
 
