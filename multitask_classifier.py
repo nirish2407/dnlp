@@ -29,6 +29,7 @@ from moe import (
 )
 from optimizer import AdamW
 from qqp_augment import augment_train
+from bonus_d1_minBert_paraphrase_detection_helper_functions import *
 
 # Allow disabling tqdm progress bars via environment variable (useful on cluster)
 TQDM_DISABLE = False
@@ -194,6 +195,28 @@ class MultitaskBERT(nn.Module):
                 nn.init.normal_(head.weight, mean=0.0, std=0.02)
                 nn.init.zeros_(head.bias)
 
+        self.paraphrase_type_mode = getattr(config, "paraphrase_type_mode", "cross")
+        self.max_length = getattr(config, "max_length", 128)
+
+        # Original ETPC bi-encoder head.
+        # Kept for baseline/ablation comparison.
+        self.paraphrase_type_classifier_bi_encoder = nn.Sequential(
+            nn.Linear(4 * config.hidden_size, 1024),
+            nn.ReLU(),
+            nn.Dropout(config.hidden_dropout_prob),
+            nn.Linear(1024, N_PARAPHRASE_TYPES),
+        )
+
+        # ETPC cross-encoder head.
+        # Input is the single pooled [CLS] representation from:
+        # [CLS] sentence1 [SEP] sentence2 [SEP]
+        self.paraphrase_type_classifier_cross = nn.Sequential(
+            nn.Linear(BERT_HIDDEN_SIZE, 512),
+            nn.ReLU(),
+            nn.Dropout(config.hidden_dropout_prob),
+            nn.Linear(512, N_PARAPHRASE_TYPES),
+        )
+
     def route_representation(self, pooled, task):
         return pooled if self.router is None else self.router(pooled, task)
 
@@ -307,19 +330,171 @@ class MultitaskBERT(nn.Module):
             return standardized
         return standardized * self.sts_std + self.sts_mean
 
+    def _merge_pair_inputs(
+        self,
+        input_ids_1,
+        attention_mask_1,
+        input_ids_2,
+        attention_mask_2,
+        max_length=128,
+    ):
+        """
+        Build BERT cross-encoder inputs:
+
+            [CLS] sentence1 [SEP] sentence2 [SEP]
+
+        using longest-first truncation while always preserving all three
+        special tokens.
+
+        The inputs are assumed to already be independently tokenized.
+        """
+
+        CLS_ID = 101
+        SEP_ID = 102
+        PAD_ID = 0
+
+        batch_size = input_ids_1.size(0)
+        device = input_ids_1.device
+
+        if max_length < 3:
+            raise ValueError("max_length must be at least 3")
+
+        merged_ids = []
+        merged_masks = []
+        merged_types = []
+
+        for i in range(batch_size):
+            # Remove padding using the attention masks.
+            ids1 = input_ids_1[i][attention_mask_1[i].bool()].tolist()
+            ids2 = input_ids_2[i][attention_mask_2[i].bool()].tolist()
+
+            # Remove special tokens if SentencePairDataset already added them.
+            if ids1 and ids1[0] == CLS_ID:
+                ids1 = ids1[1:]
+            if ids1 and ids1[-1] == SEP_ID:
+                ids1 = ids1[:-1]
+
+            if ids2 and ids2[0] == CLS_ID:
+                ids2 = ids2[1:]
+            if ids2 and ids2[-1] == SEP_ID:
+                ids2 = ids2[:-1]
+
+            # We need room for:
+            #   [CLS] + sentence1 + [SEP] + sentence2 + [SEP]
+            available = max_length - 3
+
+            # Longest-first truncation, similar to BERT/HuggingFace pair
+            # tokenization: repeatedly remove one token from whichever
+            # sentence is currently longer.
+            while len(ids1) + len(ids2) > available:
+                if len(ids1) > len(ids2):
+                    ids1.pop()
+                else:
+                    ids2.pop()
+
+            # Construct the final pair.
+            merged = (
+                [CLS_ID]
+                + ids1
+                + [SEP_ID]
+                + ids2
+                + [SEP_ID]
+            )
+
+            token_types = (
+                [0] * (len(ids1) + 2)
+                + [1] * (len(ids2) + 1)
+            )
+
+            mask = [1] * len(merged)
+
+            merged_ids.append(merged)
+            merged_masks.append(mask)
+            merged_types.append(token_types)
+
+        # Pad within the batch.
+        batch_max_len = max(len(x) for x in merged_ids)
+
+        padded_ids = []
+        padded_masks = []
+        padded_types = []
+
+        for ids, mask, types in zip(
+            merged_ids,
+            merged_masks,
+            merged_types,
+        ):
+            pad = batch_max_len - len(ids)
+
+            padded_ids.append(ids + [PAD_ID] * pad)
+            padded_masks.append(mask + [0] * pad)
+            padded_types.append(types + [0] * pad)
+
+        return (
+            torch.tensor(padded_ids, dtype=torch.long, device=device),
+            torch.tensor(padded_masks, dtype=torch.long, device=device),
+            torch.tensor(padded_types, dtype=torch.long, device=device),
+        )
+
     def predict_paraphrase_types(
         self, input_ids_1, attention_mask_1, input_ids_2, attention_mask_2
     ):
         """
-        Given a batch of pairs of sentences, outputs logits for detecting the paraphrase types.
-        There are 26 different types of paraphrases.
-        Thus, your output should contain 26 unnormalized logits for each sentence. It will be passed to the sigmoid function
-        during evaluation, and handled as a logit by the appropriate loss function.
-        Dataset: ETPC
-        """
-        ### TODO
-        raise NotImplementedError
+        ETPC 26-way multi-label paraphrase-type classification.
 
+        Cross encoder:
+            [CLS] sentence1 [SEP] sentence2 [SEP]
+            -> BERT last_hidden_state
+            -> masked mean pooling
+            -> 26 logits
+        """
+
+        if self.paraphrase_type_mode == "cross":
+            merged_ids, merged_mask, merged_token_type_ids = (
+                self._merge_pair_inputs(
+                    input_ids_1,
+                    attention_mask_1,
+                    input_ids_2,
+                    attention_mask_2,
+                    max_length=self.max_length,
+                )
+            )
+
+            bert_output = self.bert(
+                merged_ids,
+                merged_mask,
+                merged_token_type_ids,
+            )
+
+            hidden_states = bert_output["last_hidden_state"]
+
+            pooled = masked_mean_pool(
+                hidden_states,
+                merged_mask,
+            )
+
+            pooled = self.dropout(pooled)
+
+            return self.paraphrase_type_classifier_cross(pooled)
+
+        elif self.paraphrase_type_mode == "bi":
+            # Original bi-encoder baseline.
+            h1 = self.forward(input_ids_1, attention_mask_1)
+            h2 = self.forward(input_ids_2, attention_mask_2)
+
+            pair_embedding = torch.cat(
+                [
+                    h1,
+                    h2,
+                    torch.abs(h1 - h2),
+                    h1 * h2,
+                ],
+                dim=-1,
+            )
+
+            pair_embedding = self.dropout(pair_embedding)
+
+            return self.paraphrase_type_classifier_bi_encoder(pair_embedding)
 
 def _init_module(module, std):
     """BERT's original initialization (Devlin et al., 2019)."""
@@ -517,6 +692,26 @@ def train_multitask(args):
             collate_fn=quora_dev_data.collate_fn,
         )
 
+    if args.task == "etpc" or args.task == "multitask":
+        etpc_train_data = binarize_etpc_dataset(etpc_train_data)
+        etpc_dev_data = binarize_etpc_dataset(etpc_dev_data)
+
+        etpc_train_data = SentencePairDataset(etpc_train_data, args)
+        etpc_dev_data = SentencePairDataset(etpc_dev_data, args)
+
+        etpc_train_dataloader = DataLoader(
+            etpc_train_data,
+            shuffle=True,
+            batch_size=args.batch_size,
+            collate_fn=etpc_train_data.collate_fn,
+        )
+        etpc_dev_dataloader = DataLoader(
+            etpc_dev_data,
+            shuffle=False,
+            batch_size=args.batch_size,
+            collate_fn=etpc_dev_data.collate_fn,
+        )
+
     # Model config
     config = {
         "hidden_dropout_prob": args.hidden_dropout_prob,
@@ -585,6 +780,20 @@ def train_multitask(args):
     best_dev_acc = float("-inf")
     best_epoch = 0
     epochs_without_improvement = 0
+
+    if args.task == "etpc":
+
+        optimizer = build_etpc_optimizer(
+            model,
+            bert_lr=args.etpc_bert_lr,
+            head_lr=args.etpc_head_lr,
+            weight_decay=args.weight_decay,
+        )
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(
+            optimizer,
+            lr_lambda=lambda step: min(1.0, (step + 1) / warmup_steps) if args.warmup_steps > 0 else 1.0,
+        )
 
     print(f"Starting training for {args.epochs} epoch(s)...", flush=True)
     if args.patience > 0:
@@ -669,8 +878,48 @@ def train_multitask(args):
 
         if args.task == "etpc" or args.task == "multitask":
             # Trains the model on the etpc dataset
-            ### TODO - teammate implements this
-            pass
+
+            # ETPC is multi-label classification: one sentence pair can have
+            # several paraphrase types at the same time.
+            for batch in tqdm(etpc_train_dataloader, desc=f"train-etpc-{epoch+1:02}", disable=TQDM_DISABLE,):
+
+                b_ids_1 = batch["token_ids_1"].to(device)
+                b_mask_1 = batch["attention_mask_1"].to(device)
+                b_ids_2 = batch["token_ids_2"].to(device)
+                b_mask_2 = batch["attention_mask_2"].to(device)
+                b_labels = batch["labels"].to(device).float()
+
+                optimizer.zero_grad()
+
+                logits = model.predict_paraphrase_types(
+                    b_ids_1, b_mask_1, b_ids_2, b_mask_2
+                )
+
+                if args.etpc_focal_gamma > 0.0:
+
+                    loss = multilabel_focal_loss(
+                        logits,
+                        b_labels,
+                        gamma=args.etpc_focal_gamma
+                    )
+
+                else:
+
+                    # Exact original ETPC objective.
+
+                    loss = F.binary_cross_entropy_with_logits(
+                        logits,
+                        b_labels,
+                    )
+
+                loss.backward()
+
+                optimizer.step()
+                scheduler.step()
+
+                train_loss += loss.item()
+
+                num_batches += 1
 
         train_loss = train_loss / num_batches
 
@@ -885,8 +1134,8 @@ def get_args():
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
     parser.add_argument("--sts_test", type=str, default="data/sts-similarity-test-student.csv")
 
-    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-train.csv")
-    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-dev.csv")
+    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-minBert-split-train.csv")
+    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-minBert-split-dev.csv")
     parser.add_argument(
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
@@ -1269,6 +1518,42 @@ def get_args():
         help="subsample size for the per-epoch train-set evaluation (0 = full set)",
     )
 
+    parser.add_argument(
+        "--etpc_focal_gamma",
+        type=float,
+        default=2.0,
+        help=(
+            "Focusing parameter for ETPC multi-label Focal Loss. "
+            "0 disables focal loss and reproduces BCE; "
+        ),
+    )
+
+    parser.add_argument(
+        "--paraphrase_type_mode",
+        type=str,
+        choices=("cross", "bi"),
+        default="cross",
+        help=(
+            "ETPC paraphrase-type encoder. "
+            "'cross' jointly encodes [CLS] sent1 [SEP] sent2 [SEP]; "
+            "'bi' uses the original two-encoder interaction features."
+        ),
+    )
+
+    parser.add_argument(
+        "--etpc_bert_lr",
+        type=float,
+        default=1e-5,
+        help="learning rate for pretrained BERT parameters during ETPC fine-tuning",
+    )
+
+    parser.add_argument(
+        "--etpc_head_lr",
+        type=float,
+        default=1e-4,
+        help="learning rate for the newly initialized ETPC classifier head",
+    )
+
     args = parser.parse_args()
     if args.sts_mode == "auto":
         # Single-task STS uses the parameter-free cosine head; every multitask
@@ -1294,6 +1579,8 @@ def get_args():
         parser.error("--moe_jitter must lie in [0, 1)")
     if args.sts_corr_weight < 0:
         parser.error("--sts_corr_weight must be non-negative")
+    if args.etpc_focal_gamma < 0:
+        parser.error("--etpc_focal_gamma must be non-negative")
     return args
 
 
