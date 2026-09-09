@@ -93,7 +93,7 @@ walks `predictions/` and writes every file it finds there into
 `dnlp_final_project_submission.zip` under a fixed name, so rename the ZIP
 afterwards. It validates nothing, so check the five required paths yourself
 before running it, and move anything that should not be shipped out of
-`predictions/` first: the whole tree goes in, `_experiments/` included.
+`predictions/`.
 
 ### Repository layout
 
@@ -102,45 +102,50 @@ Work is grouped by task. Each task owns a directory of the same name under
 
 ```text
 .
-├── AI_Usage_Cards/                 one card per task
-├── analysis/                       evaluation and diagnostic programs
+├── AI_Usage_Cards/                                                             one card per task
+├── analysis/                                                                   evaluation and diagnostic programs
 │   ├── 3_Quora_Paraphrase_Detection/
-│   │   ├── diag/                   tracked machine-readable metric reports
-│   │   ├── predictions/            final train and dev predictions
+│   │   ├── diag/                                                               tracked machine-readable metric reports
+│   │   ├── predictions/                                                        final train and dev predictions
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
-│   ├── 4_Bart_Paraphrase_Type_Detection/   experiment logs
+│   ├── 4_Bart_Paraphrase_Type_Detection/                                       experiment outputs
+│   ├── 6_minBert_Paraphrase_Type_Detection/                                    experiment outputs
 │   └── 7_Bonus_Multitask_Classification/
-│       ├── diag/                   tracked machine-readable metric reports
-│       ├── predictions/            final train and dev predictions
+│       ├── diag/                                                               tracked machine-readable metric reports
+│       ├── predictions/                                                        final train and dev predictions
 │       ├── bonus_d2_summary.py
 │       ├── multitask_final_inference.py
 │       └── multitask_moe_diagnostics.py
-├── data/                           course datasets (external data is ignored)
-├── docs/                           extended per-task method and result reports
+├── data/                                                                       course datasets (external data is ignored)
+├── docs/                                                                       extended per-task method and result reports
 │   ├── 3_Quora_Paraphrase_Detection/task-qqp.md
+│   ├── 4_Bart_Paraphrase_Type_Detection/4_Bart_Paraphrase_Type_Detection.md
 │   ├── 7_Bonus_Multitask_Classification/bonus-d2-multitask.md
-│   ├── repository-guide.md         shared conventions
-│   └── task-report-template.md     shared template
+│   ├── repository-guide.md                                                     shared conventions
+│   └── task-report-template.md                                                 shared template
 ├── predictions/
-│   ├── {bert,bart}/                canonical model outputs (QQP and BONUS
-│   │                               D.2 keep only their test files here)
-│   └── _experiments/               per-experiment grids (ignored by Git)
-├── sanity_test/                    course-provided minBERT and AdamW checks
-├── scripts/                        SLURM launchers
+│   ├── {bert,bart}/                                                            Model Outputs
+├── sanity_test/                                                                course-provided minBERT and AdamW checks
+├── scripts/                                                                    SLURM launchers and Miscellaneous Python Scripts
 │   ├── 3_Quora_Paraphrase_Detection/
+│   ├── 4_Bart_Paraphrase_Type_Detection/
+│   ├── 6_minBert_Paraphrase_Type_Detection/
 │   ├── 7_Bonus_Multitask_Classification/
 │   └── shared/
-├── tests/                          focused regression tests
+├── tests/                                                                      focused regression tests
 │   ├── 3_Quora_Paraphrase_Detection/
 │   ├── 7_Bonus_Multitask_Classification/
-│   ├── report_tables.py            shared README-table checking helpers
-│   └── test_repository_layout.py   per-task layout invariants
-├── bert.py                         minBERT encoder
-├── moe.py                          sparse Mixture-of-Experts layers
-├── multitask_classifier.py         task heads, routing architectures, CLI
-├── multitask_training.py           QQP and multitask training engine
-└── prepare_submit.py               course-provided submission packager
+│   ├── report_tables.py                                                        shared README-table checking helpers
+│   └── test_repository_layout.py                                               per-task layout invariants
+├── bert.py                                                                     minBERT encoder
+├── moe.py                                                                      sparse Mixture-of-Experts layers
+├── multitask_classifier.py                                                     task heads, routing architectures, CLI
+├── multitask_training.py                                                       QQP and multitask training engine
+├── bonus_d1_minBert_paraphrase_detection_helper_functions.py                   Helper Module used by minBert Paraphrase Type Detection
+├── bart_detection.py                                                           BART Paraphrase Type Detection Main Module
+├── bart_detection_contrastive_learning.py                                      Helper Module used by bart_detection.py     
+└── prepare_submit.py                                                           course-provided submission packager
 ```
 
 Conventions for adding a task contribution, and the merge procedure, are in
@@ -2238,15 +2243,22 @@ The primary optimization objective is **Matthews Correlation Coefficient (MCC)**
 | 8 | 1024 | 0.212219 | 2.079171e-05 | 0.149354 | 0.000328 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.259 |
 | 8 | 1024 | 0.191634 | 5.339632e-05 | 0.119408 | 0.000228 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.254 |
 | 16 | 512 | 0.311091 | 4.474107e-05 | 0.171229 | 0.005825 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.253 |
-| 4 | 1536 | 0.352657 | 2.889538e-05 | 0.102198 | 0.000106 | 20 | 5 | BCE | mean | 512 | 11711 | 0.913 | 0.283 |
 | 4 | 512 | 0.237306 | 1.629821e-05 | 0.140999 | 0.000033 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.242 |
 | 8 | 1024 | 0.229339 | 1.737022e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.268 |
 | 8 | 1024 | 0.140761 | 2.381496e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.261 |
 | 8 | 1024 | 0.368057 | 1.212589e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.240 |
+| **4** | **1536** | **0.352657** | **2.889538e-05** | **0.102198** | **0.000106** | **20** | **5** | **BCE** | **mean** | **512** | **11711** | **0.913** | **0.283** |
 | 8 | 1024 | 0.140814 | 4.482470e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.244 |
 | 8 | 1024 | 0.210529 | 1.840280e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.259 |
 | 8 | 1024 | 0.195447 | 2.591572e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.278 |
 | 8 | 1024 | 0.230103 | 2.640328e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.272 |
+| 8 | 1024 | 0.286226 | 2.387963e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.915 | 0.266 |
+| 8 | 1024 | 0.227174 | 2.977266e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.254 |
+| 8 | 1024 | 0.378982 | 4.187059e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.245 |
+| 8 | 1024 | 0.378705 | 1.857481e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.627 | 0.041 |
+| 8 | 1024 | 0.273686 | 2.486319e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.913 | 0.274 |
+| 8 | 1024 | 0.358128 | 1.603522e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.249 |
+| 8 | 1024 | 0.286736 | 2.486824e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.247 |
 
 The best-performing configuration achieves an **MCC of 0.286** with a **development accuracy of 0.911**. The selected configuration uses:
 
@@ -2403,9 +2415,7 @@ This difference between accuracy and MCC is particularly important for the ETPC 
 
 Overall, the improvements in Part II provide a meaningful gain in model quality. The model maintains the baseline accuracy while substantially improving MCC, demonstrating that the final configuration is better at identifying **both common and rare paraphrase types** rather than simply predicting the majority classes.
 
-## 4.7) Visualizations
-
-## 4.8) References
+## 4.7) References
 
 - Wahle, J. P., Gipp, B., & Ruas, T. (2023). [Paraphrase Types for Generation and Detection](https://arxiv.org/pdf/2310.14863).
 
@@ -2432,7 +2442,6 @@ Overall, the improvements in Part II provide a meaningful gain in model quality.
 - Xu, S., Shen, X., Fukumoto, F., Li, J., Suzuki, Y., & Nishizaki, H. (2020). [Paraphrase Identification with Lexical, Syntactic and Sentential Encodings](https://www.mdpi.com/2076-3417/10/12/4144).
 
 - Fialho, P., Coheur, L., & Quaresma, P. (2019). [From Lexical to Semantic Features in Paraphrase Identification](https://drops.dagstuhl.de/entities/document/10.4230/OASIcs.SLATE.2019.8).
-
 
 # 5) BART Paraphrase Type Generation
 
@@ -3703,7 +3712,7 @@ minBERT has much less capacity to compensate.
 
 ## 6.6) Results
 
-### 4.6.1) Baseline Results
+### 6.6.1) Baseline Results
 
 | Epoch | Training Loss | Training Accuracy | Development Accuracy |
 |---:|---:|---:|---:|
@@ -3718,11 +3727,9 @@ minBERT has much less capacity to compensate.
 | 9 | 0.230 | 0.099 | 0.067 |
 | **10** | **0.219** | **0.132** | **0.073** |
 
-### 4.6.2) Part II Results
+### 6.6.2) Part II Results
 
-## 6.7) Visualizations
-
-## 6.8) References
+## 6.7) References
 
 - Wahle, J. P., Gipp, B., & Ruas, T. (2023). [Paraphrase Types for Generation and Detection](https://arxiv.org/pdf/2310.14863).
 
