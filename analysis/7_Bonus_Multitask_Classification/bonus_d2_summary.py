@@ -21,9 +21,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-# This file lives at analysis/<n>_<Task_Name>/, so the repository root is
-# three levels up. Getting this wrong silently imports the installed
-# `datasets` package instead of the project's datasets.py.
+# Repo root is three levels up from analysis/<n>_<Task_Name>/. Get it wrong and
+# `from datasets import ...` quietly picks up HuggingFace's package, not ours.
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )

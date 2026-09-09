@@ -40,6 +40,7 @@ export PATH="$(dirname "${PY}"):${PATH}"
 "${PY}" -u analysis/7_Bonus_Multitask_Classification/multitask_final_inference.py \
   --ckpt "${CKPT}" \
   --output_dir predictions/bert/multitask \
+  --train_dev_output_dir analysis/7_Bonus_Multitask_Classification/predictions \
   --report analysis/7_Bonus_Multitask_Classification/diag/final_metrics.json \
   --batch_size 256 \
   --device cuda

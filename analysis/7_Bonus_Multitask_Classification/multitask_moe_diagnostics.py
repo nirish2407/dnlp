@@ -3,14 +3,14 @@
 
 Two model families are supported and reported separately:
 
-``smoe``
+`smoe`
     the Mixtral-style sparse mixture inside the encoder, where every *token* is
     routed to its top-k experts. The report contains per-layer expert load,
-    routing entropy, the load of the ``[CLS]`` token that feeds the task heads,
+    routing entropy, the load of the `[CLS]` token that feeds the task heads,
     the divergence between the routing distributions of different tasks, and a
     per-expert masking ablation.
 
-``omoe``/``mmoe``
+`omoe`/`mmoe`
     the dense example-level gates above the pooled representation (Ma et al.,
     2018), reported as mean gate weights, entropy and the same style of expert
     ablation.
@@ -28,9 +28,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-# This file lives at analysis/<n>_<Task_Name>/, so the repository root is
-# three levels up. Getting this wrong silently imports the installed
-# `datasets` package instead of the project's datasets.py.
+# Repo root is three levels up from analysis/<n>_<Task_Name>/. Get it wrong and
+# `from datasets import ...` quietly picks up HuggingFace's package, not ours.
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )

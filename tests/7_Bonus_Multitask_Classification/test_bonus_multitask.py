@@ -1,5 +1,6 @@
 """Unit tests for the Bonus Task D.2 schedules, adapters, and model wiring."""
 
+import inspect
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -12,7 +13,7 @@ from config import BertConfig
 from evaluation import _task_enabled
 from moe import PostEncoderRouter, iter_moe_blocks
 from multitask_classifier import MultitaskBERT
-from multitask_training import build_epoch_schedule
+from multitask_training import build_epoch_schedule, train_multitask_v2
 
 source_paths = load_task_module(
     BONUS_TASK, "multitask_final_inference"
@@ -268,6 +269,42 @@ class MultitaskModelTests(unittest.TestCase):
         self.assertFalse(any(".moe." in key for key in keys))
         self.assertFalse(
             any(key.startswith("paraphrase_type_classifier") for key in keys)
+        )
+
+
+class BonusEngineConfigTest(unittest.TestCase):
+    def test_the_engine_does_not_build_the_etpc_heads(self):
+        """This engine trains SST/QQP/STS, so its checkpoints must not carry
+        the ETPC heads: they would be saved at their initial values."""
+        source = inspect.getsource(train_multitask_v2)
+        self.assertIn("build_etpc_heads=False", source)
+
+    def test_a_config_without_the_flag_would_carry_them(self):
+        """Why the line above is needed: the heads are opt-out, not opt-in."""
+        config = self._bonus_config()
+        del config.build_etpc_heads
+        with mock.patch(
+            "multitask_classifier.BertModel.from_pretrained",
+            side_effect=lambda *args, **kwargs: _FakeBert(),
+        ):
+            model = MultitaskBERT(config)
+        self.assertTrue(
+            any(k.startswith("paraphrase_type") for k in model.state_dict())
+        )
+
+    def _bonus_config(self):
+        return SimpleNamespace(
+            local_files_only=True,
+            option="finetune",
+            hidden_dropout_prob=0.0,
+            hidden_size=768,
+            task="multitask",
+            para_mode="cross",
+            sts_mode="cross",
+            sts_mean=2.5,
+            sts_std=1.25,
+            mt_arch="shared",
+            build_etpc_heads=False,
         )
 
 

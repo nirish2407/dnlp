@@ -106,11 +106,13 @@ Work is grouped by task. Each task owns a directory of the same name under
 ├── analysis/                       evaluation and diagnostic programs
 │   ├── 3_Quora_Paraphrase_Detection/
 │   │   ├── diag/                   tracked machine-readable metric reports
+│   │   ├── predictions/            final train and dev predictions
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
 │   ├── 4_Bart_Paraphrase_Type_Detection/   experiment logs
 │   └── 7_Bonus_Multitask_Classification/
 │       ├── diag/                   tracked machine-readable metric reports
+│       ├── predictions/            final train and dev predictions
 │       ├── bonus_d2_summary.py
 │       ├── multitask_final_inference.py
 │       └── multitask_moe_diagnostics.py
@@ -121,7 +123,8 @@ Work is grouped by task. Each task owns a directory of the same name under
 │   ├── repository-guide.md         shared conventions
 │   └── task-report-template.md     shared template
 ├── predictions/
-│   ├── {bert,bart}/                canonical model outputs
+│   ├── {bert,bart}/                canonical model outputs (QQP and BONUS
+│   │                               D.2 keep only their test files here)
 │   └── _experiments/               per-experiment grids (ignored by Git)
 ├── sanity_test/                    course-provided minBERT and AdamW checks
 ├── scripts/                        SLURM launchers
@@ -1540,7 +1543,8 @@ submitted ensemble, not the ensemble itself, so it scores 0.895 rather than
 
 The submitted test predictions in
 `predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
-ensemble. The full report, including the per-experiment protocol and the
+ensemble, and its final train and development predictions are in
+`analysis/3_Quora_Paraphrase_Detection/predictions/`. The full report, including the per-experiment protocol and the
 diagnostics, is in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md).
 
 ## 3.7) Visualizations
@@ -2226,58 +2230,38 @@ A maximum of 20 training epochs is used for each trial. Early stopping is enable
 The primary optimization objective is **Matthews Correlation Coefficient (MCC)** on the development set. MCC is particularly suitable for this task because the paraphrase labels are imbalanced. In an imbalanced classification setting, accuracy can provide an overly optimistic assessment if the model performs well on frequent labels while performing poorly on less frequent labels. MCC considers true positives, true negatives, false positives, and false negatives, providing a more balanced measure of classification performance.
 
 | batch_size | classifier_hidden_size | dropout | learning_rate | warmup_ratio | weight_decay | epochs | patience | loss | pooling | max_length | seed | dev_accuracy | MCC |
-|---:|---:|---:|---:|---:|---|---:|---:|---|---|---:|---:|---:|---:|
-| 8 | 1536 | 0.494654 | 1.317715e-05 | 0.178982 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.781 | 0.089 |
-| 8 | 1024 | 0.111220 | 5.852084e-06 | 0.058679 | 0.037230 | 20 | 5 | BCE | mean | 512 | 11711 | 0.893 | 0.173 |
-| 8 | 768 | 0.064657 | 1.418536e-05 | 0.061089 | 0.004602 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.220 |
-| 16 | 512 | 0.273890 | 8.901299e-06 | 0.014149 | 0.028488 | 20 | 5 | BCE | mean | 512 | 11711 | 0.886 | 0.160 |
-| 8 | 1536 | 0.372050 | 2.224357e-05 | 0.147302 | 0.000107 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.250 |
-| 8 | 1024 | 0.481551 | 6.276603e-06 | 0.161077 | 0.028722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.866 | 0.175 |
-| 8 | 1024 | 0.435266 | 1.631658e-05 | 0.034897 | 0.001645 | 20 | 5 | BCE | mean | 512 | 11711 | 0.898 | 0.209 |
-| 8 | 1024 | 0.164981 | 1.768334e-05 | 0.161695 | 0.003604 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.236 |
-| 16 | 1536 | 0.190527 | 2.368967e-05 | 0.103293 | 0.008084 | 20 | 5 | BCE | mean | 512 | 11711 | 0.902 | 0.208 |
-| 4 | 768 | 0.488029 | 5.652693e-06 | 0.160385 | 0.002314 | 20 | 5 | BCE | mean | 512 | 11711 | 0.887 | 0.164 |
-| 4 | 1536 | 0.354541 | 2.679840e-05 | 0.111458 | 0.000106 | 20 | 5 | BCE | mean | 512 | 11711 | 0.679 | 0.097 |
-| 8 | 512 | 0.247602 | 2.006244e-05 | 0.199928 | 0.000113 | 20 | 5 | BCE | mean | 512 | 11711 | 0.904 | 0.209 |
-| 8 | 512 | 0.496436 | 3.474043e-05 | 0.027174 | 0.001457 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.240 |
-| **4** | **1024** | **0.331511** | **2.425178e-05** | **0.027209** | **0.025799** | **20** | **5** | **BCE** | **mean** | **512** | **11711** | **0.911** | **0.286** |
-| 8 | 1024 | 0.288019 | 5.183143e-05 | 0.009656 | 0.000722 | 20 | 5 | BCE | mean | 512 | 11711 | 0.763 | 0.053 |
-| 8 | 512 | 0.387415 | 1.077882e-05 | 0.061089 | 0.003459 | 20 | 5 | BCE | mean | 512 | 11711 | 0.900 | 0.188 |
-| 4 | 1024 | 0.472845 | 3.954045e-05 | 0.104059 | 0.000739 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.265 |
-| 4 | 1024 | 0.247422 | 1.176919e-05 | 0.002036 | 0.000142 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.249 |
-| 4 | 512 | 0.370376 | 2.788464e-05 | 0.161000 | 0.000141 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
-| 4 | 1024 | 0.221420 | 8.143198e-05 | 0.149543 | 0.038754 | 20 | 5 | BCE | mean | 512 | 11711 | 0.806 | 0.080 |
-| 8 | 1024 | 0.398031 | 8.351687e-05 | 0.148629 | 0.007927 | 20 | 5 | BCE | mean | 512 | 11711 | 0.809 | 0.135 |
-| 4 | 512 | 0.337306 | 1.805448e-05 | 0.140999 | 0.000296 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.254 |
-| 4 | 1024 | 0.309730 | 1.969837e-05 | 0.189544 | 0.021092 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.253 |
-| 4 | 1024 | 0.472706 | 4.381972e-05 | 0.087428 | 0.008453 | 20 | 5 | BCE | mean | 512 | 11711 | 0.901 | 0.216 |
-| 4 | 1024 | 0.396436 | 6.034488e-05 | 0.203118 | 0.000197 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.261 |
-| 4 | 1024 | 0.215423 | 3.009342e-04 | 0.228705 | 0.004839 | 20 | 5 | BCE | mean | 512 | 11711 | 0.668 | 0.079 |
-| 4 | 1024 | 0.269774 | 4.018507e-04 | 0.123686 | 0.000026 | 20 | 5 | BCE | mean | 512 | 11711 | 0.678 | 0.057 |
-| 8 | 1024 | 0.366780 | 1.930910e-05 | 0.059656 | 0.002355 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.232 |
-| 4 | 1024 | 0.287415 | 5.809149e-06 | 0.152854 | 0.000514 | 20 | 5 | BCE | mean | 512 | 11711 | 0.875 | 0.176 |
-| 4 | 1024 | 0.279112 | 2.990833e-05 | 0.114379 | 0.006662 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.249 |
-| 4 | 1024 | 0.275311 | 1.157966e-04 | 0.059954 | 0.000364 | 20 | 5 | BCE | mean | 512 | 11711 | 0.537 | 0.026 |
-| 4 | 1024 | 0.349913 | 1.035423e-05 | 0.052036 | 0.000407 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
-| 8 | 1024 | 0.270376 | 3.887767e-05 | 0.197302 | 0.000015 | 20 | 5 | BCE | mean | 512 | 11711 | 0.906 | 0.255 |
-| 8 | 1024 | 0.373238 | 3.944234e-05 | 0.241801 | 0.000024 | 20 | 5 | BCE | mean | 512 | 11711 | 0.903 | 0.248 |
-| 8 | 1024 | 0.106201 | 1.124240e-04 | 0.190065 | 0.000090 | 20 | 5 | BCE | mean | 512 | 11711 | 0.769 | 0.119 |
-| 4 | 1024 | 0.399107 | 6.851626e-06 | 0.097271 | 0.000326 | 20 | 5 | BCE | mean | 512 | 11711 | 0.890 | 0.185 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---:|---:|---:|
+| 8 | 1024 | 0.397624 | 3.474043e-05 | 0.114839 | 0.000197 | 20 | 5 | BCE | mean | 512 | 11711 | 0.915 | 0.263 |
+| 8 | 1024 | 0.287674 | 2.425178e-05 | 0.013174 | 0.004793 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.248 |
+| 8 | 1024 | 0.277682 | 2.834207e-05 | 0.141181 | 0.000082 | 20 | 5 | BCE | mean | 512 | 11711 | 0.909 | 0.260 |
+| 8 | 1024 | 0.381897 | 3.954045e-05 | 0.074630 | 0.000092 | 20 | 5 | BCE | mean | 512 | 11711 | 0.907 | 0.256 |
+| 8 | 1024 | 0.212219 | 2.079171e-05 | 0.149354 | 0.000328 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.259 |
+| 8 | 1024 | 0.191634 | 5.339632e-05 | 0.119408 | 0.000228 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.254 |
+| 16 | 512 | 0.311091 | 4.474107e-05 | 0.171229 | 0.005825 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.253 |
+| 4 | 1536 | 0.352657 | 2.889538e-05 | 0.102198 | 0.000106 | 20 | 5 | BCE | mean | 512 | 11711 | 0.913 | 0.283 |
+| 4 | 512 | 0.237306 | 1.629821e-05 | 0.140999 | 0.000033 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.242 |
+| 8 | 1024 | 0.229339 | 1.737022e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.268 |
+| 8 | 1024 | 0.140761 | 2.381496e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.261 |
+| 8 | 1024 | 0.368057 | 1.212589e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.908 | 0.240 |
+| 8 | 1024 | 0.140814 | 4.482470e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.905 | 0.244 |
+| 8 | 1024 | 0.210529 | 1.840280e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.911 | 0.259 |
+| 8 | 1024 | 0.195447 | 2.591572e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.910 | 0.278 |
+| 8 | 1024 | 0.230103 | 2.640328e-05 | 0.100000 | 0.001000 | 20 | 5 | BCE | mean | 512 | 11711 | 0.912 | 0.272 |
 
 The best-performing configuration achieves an **MCC of 0.286** with a **development accuracy of 0.911**. The selected configuration uses:
 
-- `batch_size = 4`
-- `classifier_hidden_size = 1024`
-- `dropout = 0.331511`
-- `learning_rate = 2.425178e-05`
-- `warmup_ratio = 0.027209`
-- `weight_decay = 0.025799`
-- `epochs = 20`
-- `patience = 5`
-- `loss = BCE`
-- `pooling = mean`
-- `max_length = 512`
-- `seed = 11711`
+- `batch_size` = 4
+- `classifier_hidden_size` = 1536
+- `dropout` = 0.35265700071125883
+- `learning_rate` = 2.8895379286156533e-05
+- `warmup_ratio` = 0.10219797504667343
+- `weight_decay` = 0.00010623208853699683
+- `epochs` = 20
+- `patience` = 5
+- `loss` = BCE
+- `pooling` = mean
+- `max_length` = 512
+- `seed` = 11711
 
 ## 4.5) Methodology (Improvements Part 02)
 
@@ -2353,9 +2337,102 @@ Starting from a baseline (Dev MCC = 0.193), I conducted **13 controlled experime
 
 ## 4.6) Results
 
+### 4.6.1) Baseline Results
+
+The baseline was trained for five epochs on 2,184 training samples.
+
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+| ----: | ------------: | ----------------: | -------------------: |
+|     1 |        0.2727 |            0.9077 |               0.9039 |
+|     2 |        0.2496 |            0.9162 |               0.9093 |
+|     3 |        0.2241 |            0.9268 |               0.9114 |
+|     4 |        0.1921 |            0.9414 |               0.9123 |
+|     5 |        0.1561 |            0.9589 |           **0.9132** |
+
+**Final development performance:** Dev Accuracy = **0.913**, Dev MCC = **0.193**.
+
+### 4.6.2) Part II Results
+
+Run the modified BART detection model with the following configuration:
+
+```bash
+python bart_detection.py \
+  --use_gpu \
+  --learning_rate 2.8895379286156533e-05 \
+  --weight_decay 0.00010623208853699683 \
+  --dropout 0.35265700071125883 \
+  --classifier_hidden_size 1536 \
+  --warmup_ratio 0.10219797504667343 \
+  --batch_size 4 \
+  --epochs 20 \
+  --patience 5 \
+  --loss BCE \
+  --pooling mean \
+  --max_length 512 \
+  --seed 11711
+```
+
+| Epoch | Loss | Train Accuracy | Train MCC | Dev Accuracy | Dev MCC | Status |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 0.5697 | 0.9063 | 0.0237 | 0.7749 | 0.0754 | New best |
+| 2 | 0.5180 | 0.9090 | 0.1020 | 0.8494 | 0.1652 | New best |
+| 3 | 0.4965 | 0.9076 | 0.1831 | 0.8636 | 0.1746 | New best |
+| 4 | 0.4268 | 0.9163 | 0.3690 | 0.8813 | 0.2069 | New best |
+| 5 | 0.3532 | 0.9303 | 0.5682 | 0.8941 | 0.2205 | New best |
+| 6 | 0.2710 | 0.9443 | 0.7058 | 0.9040 | 0.2377 | New best |
+| 7 | 0.2082 | 0.9573 | 0.7907 | 0.9086 | 0.2490 | New best |
+| 8 | 0.1565 | 0.9726 | 0.8416 | 0.9124 | 0.2691 | New best |
+| 9 | 0.1141 | 0.9799 | 0.8755 | 0.9102 | 0.2609 | No improvement (1/5) |
+| 10 | 0.0864 | 0.9810 | 0.8874 | 0.9122 | 0.2729 | New best |
+| 11 | 0.0620 | 0.9876 | 0.9261 | 0.9131 | 0.2831 | New best |
+| 12 | 0.0461 | 0.9932 | 0.9561 | 0.9131 | 0.2758 | No improvement (1/5) |
+| **13** | **0.0335** | **0.9936** | **0.9448** | **0.9129** | **0.2832** | **New best** |
+| 14 | 0.0253 | 0.9961 | 0.9719 | 0.9127 | 0.2819 | No improvement (1/5) |
+| 15 | 0.0202 | 0.9980 | 0.9809 | 0.9122 | 0.2751 | No improvement (2/5) |
+| 16 | 0.0150 | 0.9975 | 0.9851 | 0.9134 | 0.2821 | No improvement (3/5) |
+| 17 | 0.0117 | 0.9988 | 0.9872 | 0.9148 | 0.2805 | No improvement (4/5) |
+| 18 | 0.0091 | 0.9993 | 0.9927 | 0.9141 | 0.2677 | No improvement (5/5) |
+
+**Final development performance:** Dev Accuracy = **0.913**, Dev MCC = **0.283**.
+
+### 4.6.3) Conclusion
+
+The results demonstrate that the improved BART configuration provides a substantial improvement over the baseline, particularly when performance is evaluated using **Matthews Correlation Coefficient (MCC)**. The increase in MCC indicates that the improved model is making substantially better predictions across both frequent and infrequent paraphrase classes. MCC increased by **0.090 points**, corresponding to an improvement of approximately **46.6% relative to the baseline MCC**.
+
+This difference between accuracy and MCC is particularly important for the ETPC multi-label classification task. Because the dataset contains severe class imbalance, a model can obtain high accuracy by correctly predicting the dominant negative labels while still performing poorly on rare paraphrase types. The substantial increase in MCC provides stronger evidence that the improved model has learned more meaningful class distinctions. MCC takes into account **true positives, true negatives, false positives, and false negatives**, making it substantially more informative than accuracy for this imbalanced multi-label setting. In particular, the improvement in MCC indicates that the model has become better at identifying **less frequent and rare paraphrase classes**.
+
+Overall, the improvements in Part II provide a meaningful gain in model quality. The model maintains the baseline accuracy while substantially improving MCC, demonstrating that the final configuration is better at identifying **both common and rare paraphrase types** rather than simply predicting the majority classes.
+
 ## 4.7) Visualizations
 
 ## 4.8) References
+
+- Wahle, J. P., Gipp, B., & Ruas, T. (2023). [Paraphrase Types for Generation and Detection](https://arxiv.org/pdf/2310.14863).
+
+- Kovatchev, V., Martí, M. A., & Salamó, M. (2018). [ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation](https://aclanthology.org/L18-1221/).
+
+- Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, A., Levy, O., Stoyanov, V., & Zettlemoyer, L. (2020). [BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension](https://arxiv.org/pdf/1910.13461).
+
+- Vaswani, A., et al. (2017). [Attention Is All You Need](https://arxiv.org/pdf/1706.03762).
+
+- Srivastava, N., et al. (2014). [Dropout: A Simple Way to Prevent Neural Networks from Overfitting](https://jmlr.org/papers/v15/srivastava14a.html).
+
+- Chicco, D., & Jurman, G. (2020). [The Advantages of the Matthews Correlation Coefficient (MCC) over F1 Score and Accuracy in Binary Classification Evaluation](https://bmcgenomics.biomedcentral.com/articles/10.1186/s12864-019-6413-7).
+
+- Sechidis, K., Tsoumakas, G., & Vlahavas, I. (2011). [On the Stratification of Multi-label Data](https://link.springer.com/chapter/10.1007/978-3-642-23808-6_10).
+
+- Buda, M., Maki, A., & Mazurowski, M. A. (2018). [A Systematic Study of the Class Imbalance Problem in Convolutional Neural Networks](https://arxiv.org/pdf/1710.05381).
+
+- Gao, T., Yao, X., & Chen, D. (2021). [SimCSE: Simple Contrastive Learning of Sentence Embeddings](https://arxiv.org/pdf/2104.08821).
+
+- Ridnik, T., Ben-Baruch, E., Zamir, N., Noy, A., Friedman, I., Protter, M., & Zelnik-Manor, L. (2021). [Asymmetric Loss for Multi-Label Classification](https://arxiv.org/pdf/2009.14119).
+
+- Akiba, T., Sano, S., Yanase, T., Ohta, T., & Koyama, M. (2019). [Optuna: A Next-generation Hyperparameter Optimization Framework](https://arxiv.org/pdf/1907.10902).
+
+- Xu, S., Shen, X., Fukumoto, F., Li, J., Suzuki, Y., & Nishizaki, H. (2020). [Paraphrase Identification with Lexical, Syntactic and Sentential Encodings](https://www.mdpi.com/2076-3417/10/12/4144).
+
+- Fialho, P., Coheur, L., & Quaresma, P. (2019). [From Lexical to Semantic Features in Paraphrase Identification](https://drops.dagstuhl.de/entities/document/10.4230/OASIcs.SLATE.2019.8).
+
 
 # 5) BART Paraphrase Type Generation
 
@@ -2563,6 +2640,28 @@ python bart_generation.py --method baseline --data etpc --use_gpu --seed 11711
 After each experiment, the trained model and generated predictions are saved.
 
 The development-set BLEU and Penalized BLEU scores are also printed during training and evaluation. This makes it easy to check the results directly in the terminal.
+
+Based on the experiments conducted so far, **SCST + Penalized BLEU** achieved the best overall BLEU score among the main BART approaches evaluated on the ETPC development set. Therefore, SCST is currently used as our final selected generation method.
+
+To generate the final ETPC test predictions using the SCST model, run:
+
+```bash
+python bart_generation.py --method scst --data etpc --use_gpu
+```
+
+The generated predictions are saved in the required submission file:
+
+```text
+predictions/bart/etpc-paraphrase-generation-test-output.csv
+```
+
+The output file follows the required format exactly:
+
+```text
+id,Generated_sentence2
+```
+
+Each test example receives one generated paraphrase, while the original test IDs are preserved. This file is the final prediction file used for evaluation.
 
 ## 5.4) Improvements
 
@@ -3217,21 +3316,23 @@ The ParaNMT plot shows the supervised training stage separately from the final E
 
 ## 5.7) References
 
-1. **BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension**  
-   Lewis et al. (2020)  
+1. Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, O., Levy, O., Stoyanov, V., & Zettlemoyer, L. (2020). **BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension.** Proceedings of ACL 2020, 7871–7880.  
    https://aclanthology.org/2020.acl-main.703/
 
-2. **ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation**  
-   Kovatchev, Martí, and Salamó (2018)  
-   https://aclanthology.org/L18-1221/
+2. Li, Z., Jiang, X., Shang, L., & Li, H. (2018). **Paraphrase Generation with Deep Reinforcement Learning.** Proceedings of EMNLP 2018, 3865–3878.  
+   https://aclanthology.org/D18-1421/
 
-3. **ParaNMT-50M: Pushing the Limits of Paraphrastic Sentence Embeddings with Millions of Machine Translations**  
-   Wieting and Gimpel (2018)  
+3. Papineni, K., Roukos, S., Ward, T., & Zhu, W.-J. (2002). **Bleu: A Method for Automatic Evaluation of Machine Translation.** Proceedings of ACL 2002, 311–318.  
+   https://aclanthology.org/P02-1040/
+
+4. Rennie, S. J., Marcheret, E., Mroueh, Y., Ross, J., & Goel, V. (2017). **Self-Critical Sequence Training for Image Captioning.** Proceedings of CVPR 2017, 1179–1188.  
+   https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
+
+5. Wieting, J., & Gimpel, K. (2018). **ParaNMT-50M: Pushing the Limits of Paraphrastic Sentence Embeddings with Millions of Machine Translations.** Proceedings of ACL 2018, 451–462.  
    https://aclanthology.org/P18-1042/
 
-4. **Self-Critical Sequence Training**  
-   Rennie et al. (2017)  
-   https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
+6. Du, W., & Ji, Y. (2019). **An Empirical Comparison on Imitation Learning and Reinforcement Learning for Paraphrase Generation.** Proceedings of EMNLP-IJCNLP 2019, 6012–6018.  
+   https://aclanthology.org/D19-1619/
 
 # 6) BONUS D.1: minBERT Paraphrase Type Detection
 
@@ -3240,6 +3341,83 @@ The ParaNMT plot shows the supervised training stage separately from the final E
 The task is formulated as a **26-label multi-label classification problem**, for more details, please refer to [Section 4.1: Task Description](#41-task-description).
 
 ## 6.2) Training and Execution
+
+### Additional Libraries:
+
+```
+pip install iterative-stratification
+```
+
+**iterative-stratification:** This library is used to split the multi-label dataset into train and dev sets while preserving the distribution of all 26 paraphrase labels, ensuring both sets are representative and suitable for reliable evaluation.
+
+```
+pip install optuna
+```
+
+**optuna:** The Optuna library is used for automatic hyperparameter search/optimization. It tests different combinations of learning rate, focal loss gamma parameter, weight decay, dropout, and warmup steps, etc and selects the combination that achieves the highest Dev Accuracy.
+
+### minBert Paraphrase Type Detection pipeline can be executed with:
+
+```bash
+python multitask_classifier.py --use_gpu --option finetune --task etpc --etpc_bert_lr 1e-07 --etpc_head_lr 0.0001
+```
+
+> **Note:** The ETPC task does not use the `--lr` parameter. Instead, it uses separate learning rates for the BERT encoder and the classification head:
+>
+> - `--etpc_bert_lr`: Learning rate for the BERT encoder.
+> - `--etpc_head_lr`: Learning rate for the ETPC classification head.
+
+### CLI Reference:
+
+| Argument | Type | Default | Valid Values | Description |
+|---|---|---:|---|---|
+| `--task` | str | sst | sst, sts, qqp, etpc, multitask | Selects the training task. Set to `etpc` for ETPC paraphrase-type classification. |
+| `--paraphrase_type_mode` | str | cross | cross, bi | ETPC encoder architecture. cross jointly encodes both sentences; bi independently encodes both sentences and combines their representations using interaction features. |
+| `--etpc_focal_gamma` | float | 2.0 | Non-negative float | Focusing parameter for multi-label Focal Loss. 0 disables Focal Loss and uses binary cross-entropy with logits. |
+| `--etpc_bert_lr` | float | 1e-5 | Positive float | Learning rate applied to pretrained BERT parameters during ETPC fine-tuning. |
+| `--etpc_head_lr` | float | 1e-4 | Positive float | Learning rate applied to the newly initialized ETPC paraphrase-type classification head. |
+| `--epochs` | int | 10 | Positive integer | Maximum number of ETPC training epochs. |
+| `--batch_size` | int | 64 | Positive integer | Number of ETPC sentence pairs processed per training or evaluation batch. |
+| `--weight_decay` | float | 0.0 | Non-negative float | AdamW weight decay applied during ETPC training. |
+| `--warmup_steps` | int | 0` | Non-negative integer | Number of optimizer steps used to linearly increase the learning rate from 0 to the configured learning rates. 0 disables warmup. |
+| `--patience` | int | 0 | Non-negative integer | Legacy-engine early-stopping patience. 0 disables early stopping; otherwise training stops after this many consecutive epochs without development-score improvement. |
+| `--max_length` | int | 128 | Positive integer | Maximum sequence length for the ETPC cross-encoder input [CLS] sentence1 [SEP] sentence2 [SEP]. Longer pairs are truncated. |
+| `--hidden_dropout_prob` | float | 0.3 | 0.0–1.0 | Dropout probability used by the ETPC classification heads. |
+| `--bert_dropout` | float | None | 0.0–1.0 or None | Overrides BERT's internal hidden_dropout_prob. None keeps the pretrained BERT default. |
+| `--freeze_bert_layers` | int | 0 | Non-negative integer | Number of lowest BERT transformer blocks to freeze during fine-tuning. Also freezes the BERT embeddings. 0 trains all BERT layers. |
+| `--engine` | str | legacy | legacy, v2 | Selects the training engine. ETPC is implemented in the legacy training loop; v2 is primarily used for Part 2/Bonus multitask training. |
+| `--seed` | int | 11711 | Any integer | Random seed used for reproducibility across Python, NumPy, and PyTorch. |
+| `--option` | str | pretrain | pretrain, finetune | Controls whether BERT parameters are frozen or trainable. pretrain freezes BERT; finetune updates BERT. |
+| `--use_gpu` | flag | False |  | Enables CUDA/GPU training and inference. If omitted, CPU is used. |
+| `--etpc_train` | str | data/etpc-paraphrase-minBert-split-train.csv | Valid file path | Path to the ETPC training dataset. |
+| `--etpc_dev` | str | data/etpc-paraphrase-minBert-split-dev.csv | Valid file path | Path to the ETPC development dataset. |
+| `--etpc_test` | str | data/etpc-paraphrase-detection-test-student.csv | Valid file path | Path to the ETPC test dataset used during testing/inference. |
+| `--etpc_dev_out` | str | predictions/bert/etpc-paraphrase-detection-dev-output.csv | Valid file path | Output path for ETPC development-set predictions. |
+| `--etpc_test_out` | str | predictions/bert/etpc-paraphrase-detection-test-output.csv | Valid file path | Output path for ETPC test-set predictions. |
+| `--init_from_checkpoint` | str | None | Valid checkpoint path or None | Initializes BERT from the bert.* weights of another checkpoint while leaving the ETPC classification heads freshly initialized. |
+| `--local_files_only` | flag | False |  | Forces loading of the pretrained BERT model from local files only. |
+| `--run_name` | str | "" | Any string | Optional suffix added to the legacy ETPC checkpoint filename to distinguish different runs. |
+
+### Example Execution:
+
+Run the ETPC fine-tuning configuration with the following command:
+
+```bash
+python multitask_classifier.py \
+  --use_gpu \
+  --local_files_only \
+  --option finetune \
+  --task etpc \
+  --etpc_bert_lr 9.64611107716975e-07 \
+  --etpc_head_lr 0.00013155910619593513 \
+  --etpc_focal_gamma 5.5 \
+  --hidden_dropout_prob 0.23198969729058566 \
+  --weight_decay 0.00043884056511660994 \
+  --warmup_steps 22 \
+  --batch_size 32 \
+  --paraphrase_type_mode cross \
+  --seed 11711
+```
 
 ## 6.3) Baseline Implementation (Part 01)
 
@@ -3447,14 +3625,108 @@ The motivation is therefore:
 - Correctly ignore padding tokens during pooling.
 - Produce a single 768-dimensional representation suitable for the 26-way multi-label classifier.
 
+### 6.4.6) Different Learning Rates for BERT and Classifier Head
 
-## 6.5) Methodology (Improvements Part 02)
+**Motivation:** The ETPC minBert paraphrase-type classification task uses a newly initialized classification head on top of pretrained BERT. The BERT encoder already contains useful linguistic and semantic representations from pretraining, whereas the ETPC classification head starts with randomly initialized weights.
+
+Using the same learning rate for both components can therefore be suboptimal:
+
+- **BERT** should generally be updated conservatively because its pretrained representations are already useful. A learning rate that is too large can cause catastrophic forgetting or unnecessarily disrupt the pretrained representation.
+- **The ETPC classifier head** is randomly initialized and needs to learn the mapping from BERT representations to the 26 ETPC paraphrase types. It can therefore benefit from a larger learning rate so that it learns useful task-specific parameters more quickly.
+
+To address this, the next experiment will enable ETPC fine-tuning to support **separate learning rates for the pretrained BERT encoder and the newly initialized ETPC classification head**.
+
+Two new command-line arguments control the ETPC learning rates:
+
+```bash
+--etpc_bert_lr
+--etpc_head_lr
+```
+
+### 6.4.7) Learning-Rate Scheduler for BERT and Classifier Head
+
+**Motivation:** The learning-rate scheduler is used to control how the learning rate changes during training instead of keeping it fixed for the entire optimization process. For ETPC fine-tuning, this is particularly useful because we use **different learning rates for pretrained BERT parameters and the newly initialized ETPC classifier head**. The BERT encoder already contains useful pretrained representations, so a smaller learning rate helps avoid destroying these representations during fine-tuning. The ETPC classification head is randomly initialized and therefore benefits from a larger learning rate so that it can learn the new task more quickly.
+
+The scheduler is applied to the optimizer rather than directly to individual parameters. Therefore, the same scheduler multiplier is applied to **all optimizer parameter groups**, while preserving their relative learning-rate ratio.
+
+For example:
+
+```text
+Initial:
+BERT LR = 1e-5
+Head LR = 1e-4
+
+After 50% scheduler multiplier:
+BERT LR = 5e-6
+Head LR = 5e-5
+```
+
+### 6.4.8) ETPC Hyperparameter Search / Hyperparameter Optimization
+
+**Motivation:** The ETPC task is a **26-way multi-label paraphrase-type classification** problem. Each sentence pair can exhibit multiple paraphrase phenomena simultaneously, so the model must predict an independent binary label for each of the 26 paraphrase types. Because ETPC is relatively small compared with the amount of pretrained knowledge contained in BERT, the choice of fine-tuning hyperparameters can have a substantial impact on generalization. In particular, the learning rate for the pretrained BERT parameters should generally be much smaller than the learning rate used for the newly initialized ETPC classification head.
+
+The hyperparameter search was therefore designed to investigate:
+
+- how aggressively the pretrained BERT encoder should be fine-tuned;
+- how quickly the newly initialized ETPC classifier head should learn;
+- which Focal Loss gamma improves performance on the multi-label ETPC objective;
+- how much dropout is beneficial for regularization;
+- whether weight decay improves generalization;
+- whether a short learning-rate warmup stabilizes BERT fine-tuning;
+- which batch size provides better validation performance.
+
+Hyperparameter optimization was performed using [Optuna](https://optuna.readthedocs.io/). The search runs the original `multitask_classifier.py` training script as a subprocess for each trial and optimizes the ETPC development-set score. The goal of the search was to maximize **ETPC development-set accuracy**, while keeping the model architecture fixed.
+
+## 6.5) Model Comparison: BART (Task 4) vs minBERT (Bonus D.1)
+
+### 6.5.1) Model scale and pretraining data
+
+bart-large (used in `bart_detection.py`) has ~400M parameters and was pretrained with a denoising objective (text infilling, sentence permutation) over large corpora, i.e. training it to reconstruct corrupted text gives it strong sentence-level and paraphrastic understanding. BART’s larger size and richer pre-training give it a much stronger starting representation for detecting subtle lexical, syntactic, and semantic transformations.
+
+minBERT is the base-sized model (~110M params, `bert-base-uncased`). minBERT is fundamentally handicapped here by a smaller pretrained backbone. The smaller capacity and simpler encoder-only design struggle with the fine-grained distinctions required by 26 paraphrase types.
+
+| Aspect | minBERT (BERT-base) | BART-large |
+|---|---|---|
+| Type | Encoder-only | Encoder-Decoder |
+| Parameters | ~110M | ~400M |
+| Hidden size | 768 | 1024 |
+| Layers | 12 | 12 encoder + 12 decoder |
+| Pre-training | MLM + Next Sentence Prediction | Denoising (text infilling, sentence permutation, token deletion, etc.) |
+
+### 6.5.2) Task difficulty vs. dataset size
+
+ETPC has only ~3,900 sentence pairs, split across train/dev/test, for a 26-label multi-label problem, it has very little data per label.
+
+A larger, better-pretrained model like BART-large generalizes better from this small a fine-tuning set.
+
+minBERT has much less capacity to compensate.
 
 ## 6.6) Results
+
+### 4.6.1) Baseline Results
+
+| Epoch | Training Loss | Training Accuracy | Development Accuracy |
+|---:|---:|---:|---:|
+| 1 | 0.333 | 0.068 | 0.040 |
+| 2 | 0.276 | 0.068 | 0.040 |
+| 3 | 0.273 | 0.068 | 0.040 |
+| 4 | 0.272 | 0.068 | 0.040 |
+| 5 | 0.262 | 0.074 | 0.053 |
+| 6 | 0.257 | 0.078 | 0.053 |
+| 7 | 0.248 | 0.083 | 0.044 |
+| 8 | 0.238 | 0.090 | 0.062 |
+| 9 | 0.230 | 0.099 | 0.067 |
+| **10** | **0.219** | **0.132** | **0.073** |
+
+### 4.6.2) Part II Results
 
 ## 6.7) Visualizations
 
 ## 6.8) References
+
+- Wahle, J. P., Gipp, B., & Ruas, T. (2023). [Paraphrase Types for Generation and Detection](https://arxiv.org/pdf/2310.14863).
+
+- Kovatchev, V., Martí, M. A., & Salamó, M. (2018). [ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation](https://aclanthology.org/L18-1221/).
 
 # 7) BONUS D.2: Multitask Classification (SST + QQP + STS in one model)
 
@@ -3719,8 +3991,9 @@ the single-seed values 0.5162 / 0.8885 / 0.8854, mean 0.7634; the table above
 quotes the three-seed mean, which is the figure the method should be judged on.
 
 The submitted multitask model
-is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,
-development and test outputs. Every multitask configuration is statistically
+is the task-gated MMoE. `predictions/bert/multitask/` holds its test outputs
+and `analysis/7_Bonus_Multitask_Classification/predictions/` its train and
+development outputs. Every multitask configuration is statistically
 tied on this metric, so the choice rests on MMoE being the architectural
 contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
@@ -3834,15 +4107,15 @@ group publishes the project-specific card and links it here.
 
 📄 **[2) Semantic Textual Similarity (STS) - Ajay Singh Dhillon](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
 
-📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
+📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection.pdf)**
 
 📄 **[4) BART Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
 
-📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
+📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_Bart_Paraphrase_Type_Generation.pdf)**
 
 📄 **[6) minBERT Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
 
-📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
+📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Bonus_Multitask_Classification.pdf)**
 
 **What AI was used for:** assistance with writing code and with writing
 documentation. Each card above records the categories for its own task.

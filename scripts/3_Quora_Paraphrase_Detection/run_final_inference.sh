@@ -79,6 +79,7 @@ fi
   --max_members 5 \
   --bootstrap_samples 2000 \
   --output_dir predictions/bert \
+  --train_dev_output_dir analysis/3_Quora_Paraphrase_Detection/predictions \
   --report "analysis/3_Quora_Paraphrase_Detection/diag/final_ensemble_${MODE}.json" \
   "${SYMMETRY_ARGS[@]}"
 rc=$?

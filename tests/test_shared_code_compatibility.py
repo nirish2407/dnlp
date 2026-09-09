@@ -8,7 +8,7 @@ These tests pin the compatibility guarantees:
 
 * the original training loop is still present and still the default,
 * a checkpoint written before the heads became task-conditional still loads,
-* the Part 2 engine is still reachable behind ``--engine v2``.
+* the Part 2 engine is still reachable behind `--engine v2`.
 """
 
 import inspect

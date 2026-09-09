@@ -16,6 +16,14 @@ predictions/_experiments/
 !predictions/bert/multitask/
 !predictions/bert/multitask/*-output.csv
 
+# QQP and BONUS D.2 keep only their test predictions under predictions/. Their
+# final train and dev predictions live beside the analysis that reads them, in
+# analysis/<n>_<Task_Name>/predictions/, and are tracked there.
+!analysis/3_Quora_Paraphrase_Detection/predictions/
+!analysis/3_Quora_Paraphrase_Detection/predictions/*-output.csv
+!analysis/7_Bonus_Multitask_Classification/predictions/
+!analysis/7_Bonus_Multitask_Classification/predictions/*-output.csv
+
 # NLI data. Raw SNLI/MultiNLI is 1.7G and the preprocessed train csv is 123M,
 # both way over GitHub's 100M file limit, and we shouldn't be redistributing
 # these datasets anyway. Regenerate with:

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Honest QQP ensemble selection and final prediction generation.
+"""QQP ensemble selection and final prediction generation.
 
-The script uses development labels only. Five-fold cross-fitting estimates the
-selection procedure without reporting the same examples used to select members
-and the decision threshold. The final equal-weight ensemble and threshold are
-then refit on all development examples and applied unchanged to train/test.
+Development labels only. Five-fold cross-fitting scores the selection procedure
+without reporting the same examples that chose the members and the threshold.
+The final equal-weight ensemble and threshold are refit on all of dev and then
+applied unchanged to train and test.
 """
 
 import argparse
@@ -17,9 +17,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-# This file lives at analysis/<n>_<Task_Name>/, so the repository root is
-# three levels up. Getting this wrong silently imports the installed
-# `datasets` package instead of the project's datasets.py.
+# Repo root is three levels up from analysis/<n>_<Task_Name>/. Get it wrong and
+# `from datasets import ...` quietly picks up HuggingFace's package, not ours.
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
@@ -35,7 +34,17 @@ def parse_args():
     parser.add_argument("--dev", default="data/quora-paraphrase-dev.csv")
     parser.add_argument("--train", default="data/quora-paraphrase-train.csv")
     parser.add_argument("--test", default="data/quora-paraphrase-test-student.csv")
-    parser.add_argument("--output_dir", default="predictions/bert")
+    parser.add_argument(
+        "--output_dir",
+        default="predictions/bert",
+        help="destination for the submitted test predictions",
+    )
+    parser.add_argument(
+        "--train_dev_output_dir",
+        default="analysis/3_Quora_Paraphrase_Detection/predictions",
+        help="destination for the train and dev predictions, which stay out "
+             "of predictions/ so that directory holds only the test files",
+    )
     parser.add_argument(
         "--report", default="analysis/3_Quora_Paraphrase_Detection/diag/final_ensemble_plain.json"
     )
@@ -433,7 +442,10 @@ def main():
                 ],
                 axis=0,
             )
-        output_path = os.path.join(args.output_dir, filename)
+        target_dir = (
+            args.output_dir if split_name == "test" else args.train_dev_output_dir
+        )
+        output_path = os.path.join(target_dir, filename)
         write_predictions(output_path, rows, probabilities, threshold)
         print(f"wrote {split_name} predictions to {output_path}")
 
