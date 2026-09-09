@@ -38,6 +38,17 @@ def etpc_labels_to_binary(labels):
             binary[ETPC_TYPE_TO_INDEX[label]] = 1.0
     return binary
 
+def binarize_etpc_dataset(dataset):
+    """Replace the label field (index 2) of each ETPC example by a 26-way multi-hot label."""
+    converted = []
+    for example in dataset:
+        example = list(example)
+        if len(example) < 3:
+            raise ValueError(f"Unexpected ETPC example format: {example}")
+        example[2] = etpc_labels_to_binary(example[2])
+        converted.append(tuple(example))
+    return converted
+
 def multilabel_focal_loss(
     logits,
     targets,

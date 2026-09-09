@@ -67,17 +67,6 @@ def masked_mean_pool(hidden_states, attention_mask):
     counts = mask.sum(dim=1).clamp(min=1e-9)
     return summed / counts
 
-def binarize_etpc_dataset(dataset):
-    """Replace the label field (index 2) of each ETPC example by a 26-way multi-hot label."""
-    converted = []
-    for example in dataset:
-        example = list(example)
-        if len(example) < 3:
-            raise ValueError(f"Unexpected ETPC example format: {example}")
-        example[2] = etpc_labels_to_binary(example[2])
-        converted.append(tuple(example))
-    return converted
-
 class MultitaskBERT(nn.Module):
     """
     This module should use BERT for these tasks:
