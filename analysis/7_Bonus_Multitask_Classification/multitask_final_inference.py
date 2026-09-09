@@ -26,7 +26,7 @@ from datasets import (  # noqa: E402
     load_multitask_data,
 )
 from evaluation import model_eval_multitask, model_eval_test_multitask  # noqa: E402
-from multitask_classifier import MultitaskBERT  # noqa: E402
+from multitask_classifier import MultitaskBERT, infer_checkpoint_config  # noqa: E402
 
 
 TASKS = ("sst", "qqp", "sts")
@@ -55,7 +55,7 @@ def load_checkpoint(path, device, batch_size):
         saved = torch.load(path, map_location=device, weights_only=False)
     except TypeError:
         saved = torch.load(path, map_location=device)
-    model = MultitaskBERT(saved["model_config"])
+    model = MultitaskBERT(infer_checkpoint_config(saved))
     model.load_state_dict(saved["model"])
     model = model.to(device).eval()
     args = saved["args"]

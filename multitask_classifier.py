@@ -1059,10 +1059,18 @@ def infer_checkpoint_config(saved):
     them apart, so the head set is read back off the stored parameters.
     """
     config = saved["model_config"]
+    keys = set(saved["model"])
+    if not hasattr(config, "build_etpc_heads"):
+        # The ETPC heads are opt-out and default to on, so a checkpoint trained
+        # before they existed would be rebuilt with eight parameters it never
+        # stored, and load_state_dict fails on them. Take the head set from what
+        # the checkpoint actually holds.
+        config.build_etpc_heads = any(
+            k.startswith("paraphrase_type_classifier") for k in keys
+        )
     if getattr(config, "task", None) is not None:
         return config
 
-    keys = set(saved["model"])
     has_sst = any(k.startswith("sentiment_classifier") for k in keys)
     has_sts_head = any(k.startswith("similarity_classifier") for k in keys)
 

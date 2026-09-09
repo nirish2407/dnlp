@@ -36,7 +36,7 @@ from datasets import (  # noqa: E402
 )
 from evaluation import model_eval_multitask  # noqa: E402
 from moe import iter_moe_blocks  # noqa: E402
-from multitask_classifier import MultitaskBERT  # noqa: E402
+from multitask_classifier import MultitaskBERT, infer_checkpoint_config  # noqa: E402
 
 
 TASKS = ("sst", "qqp", "sts")
@@ -165,7 +165,7 @@ def evaluate_checkpoint(path, device, batch_size, cache):
         saved = torch.load(path, map_location=device, weights_only=False)
     except TypeError:
         saved = torch.load(path, map_location=device)
-    model = MultitaskBERT(saved["model_config"])
+    model = MultitaskBERT(infer_checkpoint_config(saved))
     model.load_state_dict(saved["model"])
     model = model.to(device).eval()
     saved_args = saved["args"]
