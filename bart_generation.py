@@ -568,32 +568,26 @@ def reward_function(source, prediction, target, method):
 
     raise ValueError(f"Unknown reward method: {method}")
 
-
 def sequence_log_probability(model, input_ids, attention_mask, generated_ids, tokenizer):
-    # Get the model logits without asking BART to calculate the loss.
-    outputs = model(
-        input_ids=input_ids,
-        attention_mask=attention_mask
-    )
-
-    # Shift the logits and generated tokens so each token
-    # is compared with the token that follows it.
-    logits = outputs.logits[:, :-1, :].contiguous()
+    decoder_input_ids = generated_ids[:, :-1].contiguous()
     labels = generated_ids[:, 1:].contiguous()
 
-    # Convert logits to log probabilities.
+    outputs = model(
+        input_ids=input_ids,
+        attention_mask=attention_mask,
+        decoder_input_ids=decoder_input_ids
+    )
+
+    logits = outputs.logits.contiguous()
     log_probs = F.log_softmax(logits, dim=-1)
 
-    # Get the log probability assigned to each generated token.
     token_log_probs = log_probs.gather(
         2,
         labels.unsqueeze(-1)
     ).squeeze(-1)
 
-    # Ignore padding tokens.
     mask = (labels != tokenizer.pad_token_id).float()
 
-    # Calculate the average log probability of the generated sequence.
     return (token_log_probs * mask).sum(1) / mask.sum(1).clamp_min(1.0)
 
 def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2, lr=5e-7):
