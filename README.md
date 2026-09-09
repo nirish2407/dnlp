@@ -2568,6 +2568,28 @@ After each experiment, the trained model and generated predictions are saved.
 
 The development-set BLEU and Penalized BLEU scores are also printed during training and evaluation. This makes it easy to check the results directly in the terminal.
 
+Based on the experiments conducted so far, **SCST + Penalized BLEU** achieved the best overall BLEU score among the main BART approaches evaluated on the ETPC development set. Therefore, SCST is currently used as our final selected generation method.
+
+To generate the final ETPC test predictions using the SCST model, run:
+
+```bash
+python bart_generation.py --method scst --data etpc --use_gpu
+```
+
+The generated predictions are saved in the required submission file:
+
+```text
+predictions/bart/etpc-paraphrase-generation-test-output.csv
+```
+
+The output file follows the required format exactly:
+
+```text
+id,Generated_sentence2
+```
+
+Each test example receives one generated paraphrase, while the original test IDs are preserved. This file is the final prediction file used for evaluation.
+
 ## 5.4) Improvements
 
 After establishing the supervised BART baseline, we tested several approaches to improve paraphrase generation.
@@ -3221,21 +3243,23 @@ The ParaNMT plot shows the supervised training stage separately from the final E
 
 ## 5.7) References
 
-1. **BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension**  
-   Lewis et al. (2020)  
+1. Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, O., Levy, O., Stoyanov, V., & Zettlemoyer, L. (2020). **BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension.** Proceedings of ACL 2020, 7871–7880.  
    https://aclanthology.org/2020.acl-main.703/
 
-2. **ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation**  
-   Kovatchev, Martí, and Salamó (2018)  
-   https://aclanthology.org/L18-1221/
+2. Li, Z., Jiang, X., Shang, L., & Li, H. (2018). **Paraphrase Generation with Deep Reinforcement Learning.** Proceedings of EMNLP 2018, 3865–3878.  
+   https://aclanthology.org/D18-1421/
 
-3. **ParaNMT-50M: Pushing the Limits of Paraphrastic Sentence Embeddings with Millions of Machine Translations**  
-   Wieting and Gimpel (2018)  
+3. Papineni, K., Roukos, S., Ward, T., & Zhu, W.-J. (2002). **Bleu: A Method for Automatic Evaluation of Machine Translation.** Proceedings of ACL 2002, 311–318.  
+   https://aclanthology.org/P02-1040/
+
+4. Rennie, S. J., Marcheret, E., Mroueh, Y., Ross, J., & Goel, V. (2017). **Self-Critical Sequence Training for Image Captioning.** Proceedings of CVPR 2017, 1179–1188.  
+   https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
+
+5. Wieting, J., & Gimpel, K. (2018). **ParaNMT-50M: Pushing the Limits of Paraphrastic Sentence Embeddings with Millions of Machine Translations.** Proceedings of ACL 2018, 451–462.  
    https://aclanthology.org/P18-1042/
 
-4. **Self-Critical Sequence Training**  
-   Rennie et al. (2017)  
-   https://openaccess.thecvf.com/content_cvpr_2017/html/Rennie_Self-Critical_Sequence_Training_CVPR_2017_paper.html
+6. Du, W., & Ji, Y. (2019). **An Empirical Comparison on Imitation Learning and Reinforcement Learning for Paraphrase Generation.** Proceedings of EMNLP-IJCNLP 2019, 6012–6018.  
+   https://aclanthology.org/D19-1619/
 
 # 6) BONUS D.1: minBERT Paraphrase Type Detection
 
