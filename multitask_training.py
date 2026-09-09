@@ -397,6 +397,9 @@ def train_multitask_v2(
         sts_mode=args.sts_mode,
         sts_mean=sts_mean,
         sts_std=max(sts_std, 1e-8),
+        # This engine trains SST/QQP/STS only. Without this the ETPC heads
+        # would be built and saved untrained in every checkpoint.
+        build_etpc_heads=False,
         mt_arch=args.mt_arch,
         mt_num_experts=args.mt_num_experts,
         mt_expert_hidden=args.mt_expert_hidden,
