@@ -639,7 +639,9 @@ Tracked evidence:
   intermediate weight 0.001
 - `analysis/7_Bonus_Multitask_Classification/diag/routing_smoe_noaux.json` — the same with the
   balancing loss removed
-- `predictions/bert/multitask/` — the submitted MMoE model's train/dev/test outputs
+- `predictions/bert/multitask/` — the submitted MMoE model's test outputs
+- `analysis/7_Bonus_Multitask_Classification/predictions/` — the same model's
+  final train and development outputs
 - `tests/7_Bonus_Multitask_Classification/test_sparse_moe.py`, `tests/7_Bonus_Multitask_Classification/test_bonus_multitask.py` — router, schedule,
   shape, and safety tests
 - `tests/7_Bonus_Multitask_Classification/test_reported_numbers.py` — recomputes every

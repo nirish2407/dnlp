@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Generate train/dev/test predictions for a trained Bonus-D.2 checkpoint."""
+"""Generate train/dev/test predictions for a trained Bonus-D.2 checkpoint.
+
+Test predictions go to predictions/bert/multitask/; train and dev go to
+analysis/7_Bonus_Multitask_Classification/predictions/.
+"""
 
 import argparse
 import json
@@ -10,9 +14,8 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-# This file lives at analysis/<n>_<Task_Name>/, so the repository root is
-# three levels up. Getting this wrong silently imports the installed
-# `datasets` package instead of the project's datasets.py.
+# Repo root is three levels up from analysis/<n>_<Task_Name>/. Get it wrong and
+# `from datasets import ...` quietly picks up HuggingFace's package, not ours.
 _REPO_ROOT = os.path.dirname(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
@@ -35,7 +38,17 @@ TASKS = ("sst", "qqp", "sts")
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ckpt", required=True)
-    parser.add_argument("--output_dir", default="predictions/bert/multitask")
+    parser.add_argument(
+        "--output_dir",
+        default="predictions/bert/multitask",
+        help="destination for the test predictions",
+    )
+    parser.add_argument(
+        "--train_dev_output_dir",
+        default="analysis/7_Bonus_Multitask_Classification/predictions",
+        help="destination for the train and dev predictions, which stay out "
+             "of predictions/ so that directory holds only the test files",
+    )
     parser.add_argument("--report", default="analysis/7_Bonus_Multitask_Classification/diag/final_metrics.json")
     parser.add_argument("--batch_size", type=int, default=256)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -163,16 +176,17 @@ def main():
                 "sts_pearson": float(sts_corr),
                 "mean": float(np.mean([sst_acc, qqp_acc, sts_corr])),
             }
+        out_dir = cli.output_dir if split == "test" else cli.train_dev_output_dir
         write_prediction(
-            os.path.join(cli.output_dir, f"sst-sentiment-{split}-output.csv"),
+            os.path.join(out_dir, f"sst-sentiment-{split}-output.csv"),
             "Predicted_Sentiment", sst_ids, sst_pred,
         )
         write_prediction(
-            os.path.join(cli.output_dir, f"quora-paraphrase-{split}-output.csv"),
+            os.path.join(out_dir, f"quora-paraphrase-{split}-output.csv"),
             "Predicted_Is_Paraphrase", qqp_ids, qqp_pred,
         )
         write_prediction(
-            os.path.join(cli.output_dir, f"sts-similarity-{split}-output.csv"),
+            os.path.join(out_dir, f"sts-similarity-{split}-output.csv"),
             "Predicted_Similarity", sts_ids, sts_pred, clip=(0.0, 5.0),
         )
 

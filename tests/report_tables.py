@@ -1,7 +1,7 @@
 """Shared helpers for checking README result tables against tracked diagnostics.
 
-Reports are graded artifacts, so a number that disagrees with the JSON file it
-came from is a defect. The per-task test modules under
+A number in the README that disagrees with the JSON it came from is a bug, so
+it is tested like one. The per-task test modules under
 `tests/<n>_<Task_Name>/test_reported_numbers.py` parse the Markdown tables in
 `README.md` and compare each quoted value against the value recomputed from
 that task's `analysis/<n>_<Task_Name>/diag/` directory, at the precision the

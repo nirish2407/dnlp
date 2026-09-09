@@ -1178,14 +1178,18 @@ def get_args():
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
 
-    # Output paths for predictions
+    # Output paths for predictions. Test outputs keep the exact paths the
+    # course requires. QQP and BONUS D.2 write their train and dev outputs
+    # under analysis/<n>_<Task_Name>/predictions/, beside the programs that
+    # read them, so predictions/ carries only the test files. Only the QQP
+    # and multitask defaults move; every other task is untouched.
     parser.add_argument(
         "--sst_dev_out",
         type=str,
         default=(
             "predictions/bert/sst-sentiment-dev-output.csv"
             if not args.task == "multitask"
-            else "predictions/bert/multitask/sst-sentiment-dev-output.csv"
+            else "analysis/7_Bonus_Multitask_Classification/predictions/sst-sentiment-dev-output.csv"
         ),
     )
     parser.add_argument(
@@ -1202,9 +1206,9 @@ def get_args():
         "--quora_dev_out",
         type=str,
         default=(
-            "predictions/bert/quora-paraphrase-dev-output.csv"
+            "analysis/3_Quora_Paraphrase_Detection/predictions/quora-paraphrase-dev-output.csv"
             if not args.task == "multitask"
-            else "predictions/bert/multitask/quora-paraphrase-dev-output.csv"
+            else "analysis/7_Bonus_Multitask_Classification/predictions/quora-paraphrase-dev-output.csv"
         ),
     )
     parser.add_argument(
@@ -1223,7 +1227,7 @@ def get_args():
         default=(
             "predictions/bert/sts-similarity-dev-output.csv"
             if not args.task == "multitask"
-            else "predictions/bert/multitask/sts-similarity-dev-output.csv"
+            else "analysis/7_Bonus_Multitask_Classification/predictions/sts-similarity-dev-output.csv"
         ),
     )
     parser.add_argument(
@@ -1242,7 +1246,7 @@ def get_args():
         default=(
             "predictions/bert/etpc-paraphrase-detection-dev-output.csv"
             if not args.task == "multitask"
-            else "predictions/bert/multitask/etpc-paraphrase-detection-dev-output.csv"
+            else "analysis/7_Bonus_Multitask_Classification/predictions/etpc-paraphrase-detection-dev-output.csv"
         ),
     )
     parser.add_argument(
@@ -1658,5 +1662,7 @@ if __name__ == "__main__":
     os.makedirs("models", exist_ok=True)
     os.makedirs("predictions/bert", exist_ok=True)
     os.makedirs("predictions/bert/multitask", exist_ok=True)
+    os.makedirs("analysis/3_Quora_Paraphrase_Detection/predictions", exist_ok=True)
+    os.makedirs("analysis/7_Bonus_Multitask_Classification/predictions", exist_ok=True)
     run_training(args)
     test_model(args)

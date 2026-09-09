@@ -172,9 +172,12 @@ The five mandatory test outputs are fixed by the project description:
 | Paraphrase-type generation | `predictions/bart/etpc-paraphrase-generation-test-output.csv` |
 
 Each owner also keeps the corresponding final train and development
-predictions at the matching paths, as the project description requires. Bonus
-D.2 outputs live under `predictions/bert/multitask/` and are deliberately not
-part of the five-file submission. Experimental prediction grids belong in
+predictions, next to the analysis that reads them rather than in
+`predictions/`: STS in `analysis/2_Semantic_Textual_Similarity/`, QQP and
+Bonus D.2 in `analysis/<n>_<Task_Name>/predictions/`. That keeps `predictions/`
+down to what is actually submitted. The Bonus D.2 test outputs are the one
+exception: they live under `predictions/bert/multitask/` and are deliberately
+not part of the five-file submission. Experimental prediction grids belong in
 the ignored `predictions/_experiments/` tree and must never enter
 the ZIP.
 

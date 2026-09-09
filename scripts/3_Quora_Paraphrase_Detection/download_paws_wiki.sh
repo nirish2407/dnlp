@@ -1,6 +1,6 @@
 #!/bin/bash
 # Download the PAWS-Wiki Labeled-Final splits from a commit-pinned mirror of
-# the archived Google Research dataset. data/external/ is intentionally ignored.
+# the archived Google Research dataset. data/external/ is gitignored.
 
 set -uo pipefail
 if [ ! -f multitask_classifier.py ]; then

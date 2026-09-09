@@ -1,8 +1,8 @@
-"""Correct training engine for QQP Part 2 and Bonus Task 2.
+"""Training engine for QQP Part 2 and Bonus Task 2.
 
-This module is intentionally separate from the original scaffold loop. The public
-entry point in multitask_classifier.py delegates here while the legacy function
-remains available for comparison during the refactor.
+Kept separate from the scaffold loop so that loop stays byte-for-byte what the
+Part 1 numbers were produced with. multitask_classifier.py delegates here under
+--engine v2.
 """
 
 import csv

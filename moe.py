@@ -1,44 +1,32 @@
 """Mixture-of-Experts layers for minBERT.
 
-This module holds the two expert architectures compared in BONUS Task D.2.
+Holds the two expert architectures compared in BONUS Task D.2.
 
-The first, and the one the bonus task submits, is a *sparse* mixture in the
-style of Mixtral 8x7B: :class:`SparseMoEBlock` replaces the dense feed-forward
-network of a ``BertLayer`` with ``E`` independent experts and a learned router
-that sends every *token* to its ``top_k`` experts. This is the token-level
-formulation of Switch Transformer (Fedus et al., 2022), ST-MoE (Zoph et al.,
-2022) and Mixtral 8x7B (Jiang et al., 2024).
-
-The second, at the end of this file, is the *dense* example-level Multi-gate
-Mixture-of-Experts of Ma et al. (2018): :class:`PostEncoderRouter` runs every
-expert for every example above the pooled representation, with one gate per
-task. It is the closest published alternative and serves as the control that
-distinguishes sparse token routing from simply adding parameters.
-
-For one token ``x`` the block computes
+SparseMoEBlock is the one the bonus submits. It replaces the dense feed-forward
+of a BertLayer with E experts plus a router that sends each token to its top_k
+of them, as in Switch Transformer (Fedus et al., 2022), ST-MoE (Zoph et al.,
+2022) and Mixtral (Jiang et al., 2024). For one token x:
 
     p     = softmax(W_r x)                       router distribution over E experts
     T     = top_k(p)                             the k selected experts
     w_e   = p_e / sum_{e' in T} p_{e'}           renormalised gate weights
     y     = sum_{e in T} w_e * E_e(x)            sparse mixture
 
-so the parameter count grows with ``E`` while the FLOPs per token grow only with
-``top_k``. Two auxiliary objectives keep the router usable:
+so parameters grow with E but FLOPs per token only with top_k. Two auxiliary
+losses keep the router usable: the load-balancing loss of Switch Transformer
+eq. (4), and an optional router z-loss from ST-MoE.
 
-* a load-balancing loss (Switch Transformer eq. 4), which penalises the
-  correlation between how often an expert is chosen and how much probability it
-  receives, and
-* an optional router z-loss (ST-MoE), which keeps the router logits small.
+Experts start as copies of the pretrained feed-forward (sparse upcycling,
+Komatsuzaki et al., 2023), so the converted model is at first exactly dense
+BERT and the experts diverge only as routing feeds them different tokens.
+The "split" init instead partitions the pretrained intermediate neurons across
+experts (MoEfication, Zhang et al., 2022), holding the parameter count fixed so
+routing can be separated from added capacity.
 
-Because minBERT starts from pretrained weights, the default initialisation is
-*sparse upcycling* (Komatsuzaki et al., 2023): every expert is a copy of the
-pretrained feed-forward network, so the converted model starts as an exact
-function-preserving re-parameterisation of dense BERT and the experts only
-diverge as different tokens are routed to them. ``split`` initialisation instead
-partitions the pretrained intermediate neurons across experts in the spirit of
-MoEfication (Zhang et al., 2022), which keeps the total parameter count of the
-dense model and therefore isolates the effect of routing from the effect of
-added capacity.
+PostEncoderRouter at the end of the file is the dense example-level Multi-gate
+MoE of Ma et al. (2018): every expert runs for every example above the pooled
+representation, one gate per task. It is the control for whether the gain comes
+from routing or just from more parameters.
 
 References
 ----------
@@ -60,10 +48,10 @@ EXPERT_INITS = ("upcycle", "split", "random")
 
 
 def parse_layer_spec(spec, num_layers):
-    """Resolve a ``--moe_layers`` string into sorted encoder-layer indices.
+    """Resolve a --moe_layers string into sorted encoder-layer indices.
 
-    Accepted forms are ``all``, ``topN`` (the last N layers, which is where
-    task-specific behaviour concentrates in BERT), ``everyN`` (every N-th layer
+    Accepted forms are `all`, `topN` (the last N layers, which is where
+    task-specific behaviour concentrates in BERT), `everyN` (every N-th layer
     counted from the top, as in the interleaved MoE stacks of ST-MoE), or an
     explicit comma-separated list of zero-based indices.
     """
@@ -97,9 +85,9 @@ def parse_layer_spec(spec, num_layers):
 class ExpertFFN(nn.Module):
     """One expert: either BERT's GELU feed-forward block or Mixtral's SwiGLU.
 
-    ``gelu`` mirrors the dense ``BertLayer`` feed-forward exactly (including
+    `gelu` mirrors the dense `BertLayer` feed-forward exactly (including
     biases), which is what makes upcycled initialisation function-preserving.
-    ``swiglu`` is the gated block used by Mixtral and LLaMA; it has three
+    `swiglu` is the gated block used by Mixtral and LLaMA; it has three
     bias-free matrices and is therefore only available with random
     initialisation.
     """
@@ -132,7 +120,7 @@ class SparseMoEBlock(nn.Module):
     The block returns only the mixture output; the auxiliary router losses and
     the routing statistics of the most recent forward passes are accumulated on
     the module so that the training loop can collect them from the whole encoder
-    with :func:`collect_router_loss` after the model call.
+    with `collect_router_loss` after the model call.
     """
 
     def __init__(
@@ -156,8 +144,7 @@ class SparseMoEBlock(nn.Module):
         self.top_k = top_k
         self.jitter_eps = float(jitter_eps)
 
-        # No bias, exactly as in Mixtral: an additive constant per expert would
-        # only shift the softmax and is redundant with the expert biases.
+        # No bias, as in Mixtral: a per-expert constant only shifts the softmax.
         self.router = nn.Linear(hidden_size, num_experts, bias=False)
         nn.init.normal_(self.router.weight, mean=0.0, std=0.02)
         self.experts = nn.ModuleList(
@@ -165,15 +152,13 @@ class SparseMoEBlock(nn.Module):
             for _ in range(num_experts)
         )
 
-        # Router logit offsets used by the diagnostics to switch an expert off
-        # without changing any learned parameter. Registered as a buffer so it
-        # travels with the module but stays out of the optimizer.
+        # Logit offsets the diagnostics use to switch an expert off. A buffer,
+        # so it moves with the module but never reaches the optimizer.
         self.register_buffer(
             "expert_mask_bias", torch.zeros(num_experts), persistent=False
         )
-        # Routing counters. They accumulate over millions of tokens per epoch,
-        # so they are float64: float32 would start losing integer counts past
-        # about 1.7e7 assignments.
+        # float64: these count millions of tokens per epoch, and float32 starts
+        # dropping integer counts past ~1.7e7.
         for name in ("usage_counts", "cls_usage_counts", "probability_sums"):
             self.register_buffer(
                 name, torch.zeros(num_experts, dtype=torch.float64), persistent=False
@@ -240,9 +225,9 @@ class SparseMoEBlock(nn.Module):
 
     # -- forward ----------------------------------------------------------
     def forward(self, hidden_states, token_mask=None):
-        """Route ``hidden_states`` [batch, seq, hidden] through the experts.
+        """Route hidden_states [batch, seq, hidden] through the experts.
 
-        ``token_mask`` is BERT's 0/1 attention mask. Padding positions are left
+        `token_mask` is BERT's 0/1 attention mask. Padding positions are left
         out of routing entirely: they consume no expert capacity, they cannot
         distort the load-balancing statistics, and their output stays zero,
         which is harmless because padded positions never influence a real token
@@ -261,7 +246,7 @@ class SparseMoEBlock(nn.Module):
 
         router_input = tokens
         if self.training and self.jitter_eps > 0:
-            # ST-MoE input jitter: multiplicative noise on the router input only.
+            # ST-MoE jitter: multiplicative noise on the router input only.
             noise = torch.empty_like(router_input).uniform_(
                 1.0 - self.jitter_eps, 1.0 + self.jitter_eps
             )
@@ -276,8 +261,8 @@ class SparseMoEBlock(nn.Module):
         gates = top_probabilities.to(tokens.dtype)
 
         output = torch.zeros_like(tokens)
-        # [experts, top_k, tokens]: for each expert, which tokens selected it and
-        # in which of their top-k slots, so the gate weight can be looked up.
+        # [experts, top_k, tokens]: which tokens picked this expert, and in which
+        # slot, so the gate weight is findable.
         expert_mask = F.one_hot(top_indices, self.num_experts).permute(2, 1, 0)
         for expert_index, expert in enumerate(self.experts):
             slots, token_indices = torch.where(expert_mask[expert_index])
@@ -299,15 +284,12 @@ class SparseMoEBlock(nn.Module):
         assignment_mask = F.one_hot(top_indices, num_experts).float().sum(dim=1)
 
         if self.training:
-            # Switch Transformer eq. (4): E * sum_e f_e * P_e, minimised at the
-            # uniform assignment where it equals 1. The assignment fractions f_e
-            # are discrete, so the gradient flows through the router
-            # probabilities P_e only.
+            # Switch Transformer eq. (4): E * sum_e f_e * P_e, equal to 1 under
+            # uniform assignment. f_e is discrete, so only P_e gets gradient.
             load = assignment_mask.mean(dim=0) / self.top_k
             aux = num_experts * torch.sum(load.detach() * probabilities.mean(dim=0))
             self._aux_loss = aux if self._aux_loss is None else self._aux_loss + aux
-            # ST-MoE router z-loss: penalise large logits so the softmax stays
-            # numerically well behaved in low precision.
+            # ST-MoE z-loss: keeps the router logits small enough for bf16.
             z_loss = torch.logsumexp(logits, dim=-1).pow(2).mean()
             self._z_loss = z_loss if self._z_loss is None else self._z_loss + z_loss
             self._forward_passes += 1
@@ -386,8 +368,8 @@ def convert_bert_to_moe(
         block = block.to(layer.interm_dense.weight.device)
 
         layer.moe = block
-        # The dense feed-forward is now unreachable; dropping it keeps the
-        # checkpoint honest about which parameters are actually trained.
+        # The dense feed-forward is unreachable now, so drop it rather than ship
+        # untrained weights in the checkpoint.
         layer.interm_dense = None
         layer.out_dense = None
         converted.append(index)
@@ -413,13 +395,13 @@ def _initialise_from_dense(block, layer, init, width):
             expert.dense_in.weight.data.copy_(weight_in[start:stop])
             expert.dense_in.bias.data.copy_(bias_in[start:stop])
             expert.dense_out.weight.data.copy_(weight_out[:, start:stop])
-            # Each split expert reproduces its share of the output bias so that
-            # the top_k active experts together restore it approximately.
+            # Each split expert carries its share of the output bias, so the
+            # top_k active ones add back up to roughly the original.
             expert.dense_out.bias.data.copy_(bias_out / block.top_k)
 
 
 def iter_moe_blocks(model):
-    """Yield ``(name, SparseMoEBlock)`` for every converted layer of a model."""
+    """Yield `(name, SparseMoEBlock)` for every converted layer of a model."""
     for name, module in model.named_modules():
         if isinstance(module, SparseMoEBlock):
             yield name, module
@@ -446,7 +428,7 @@ def routing_report(model):
 
 
 def set_masked_expert(model, expert_index):
-    """Force an expert out of the router (``None`` restores every expert)."""
+    """Force an expert out of the router (`None` restores every expert)."""
     for _, block in iter_moe_blocks(model):
         block.expert_mask_bias.zero_()
         if expert_index is not None:
@@ -458,15 +440,13 @@ def set_masked_expert(model, expert_index):
 # ---------------------------------------------------------------------------
 # Dense, example-level Mixture-of-Experts (Ma et al., 2018)
 # ---------------------------------------------------------------------------
-# The blocks below are the classical Multi-gate Mixture-of-Experts used as the
-# comparison family for the sparse encoder above. They differ in three ways:
-# they route whole *examples* rather than tokens, every expert runs for every
-# example (the mixture is dense, not sparse), and they sit above the pooled
-# representation rather than inside the encoder.
+# The comparison family for the sparse encoder above: routes examples not
+# tokens, runs every expert every time, and sits above the pooled vector
+# instead of inside the encoder.
 
 
 class ResidualBottleneckExpert(nn.Module):
-    """A small ``hidden -> bottleneck -> hidden`` expert with GELU."""
+    """A small hidden -> bottleneck -> hidden expert with GELU."""
 
     def __init__(self, hidden_size, bottleneck_size, dropout_prob):
         super().__init__()
@@ -490,14 +470,14 @@ class PostEncoderRouter(nn.Module):
 
     Supported architectures, all of them Bonus D.2 controls:
 
-    ``expert1``
+    `expert1`
         a single residual expert, isolating the effect of extra depth.
-    ``dense``
+    `dense`
         one wide residual MLP whose matrix-weight count matches the experts,
         isolating the effect of extra parameters.
-    ``omoe``
+    `omoe`
         several experts behind one shared input-dependent gate.
-    ``mmoe``
+    `mmoe`
         several experts behind one gate per task (Ma et al., 2018).
     """
 

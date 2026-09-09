@@ -106,11 +106,13 @@ Work is grouped by task. Each task owns a directory of the same name under
 ├── analysis/                       evaluation and diagnostic programs
 │   ├── 3_Quora_Paraphrase_Detection/
 │   │   ├── diag/                   tracked machine-readable metric reports
+│   │   ├── predictions/            final train and dev predictions
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
 │   ├── 4_Bart_Paraphrase_Type_Detection/   experiment logs
 │   └── 7_Bonus_Multitask_Classification/
 │       ├── diag/                   tracked machine-readable metric reports
+│       ├── predictions/            final train and dev predictions
 │       ├── bonus_d2_summary.py
 │       ├── multitask_final_inference.py
 │       └── multitask_moe_diagnostics.py
@@ -121,7 +123,8 @@ Work is grouped by task. Each task owns a directory of the same name under
 │   ├── repository-guide.md         shared conventions
 │   └── task-report-template.md     shared template
 ├── predictions/
-│   ├── {bert,bart}/                canonical model outputs
+│   ├── {bert,bart}/                canonical model outputs (QQP and BONUS
+│   │                               D.2 keep only their test files here)
 │   └── _experiments/               per-experiment grids (ignored by Git)
 ├── sanity_test/                    course-provided minBERT and AdamW checks
 ├── scripts/                        SLURM launchers
@@ -1540,7 +1543,8 @@ submitted ensemble, not the ensemble itself, so it scores 0.895 rather than
 
 The submitted test predictions in
 `predictions/bert/quora-paraphrase-test-output.csv` come from the cross-fitted
-ensemble. The full report, including the per-experiment protocol and the
+ensemble, and its final train and development predictions are in
+`analysis/3_Quora_Paraphrase_Detection/predictions/`. The full report, including the per-experiment protocol and the
 diagnostics, is in [`docs/3_Quora_Paraphrase_Detection/task-qqp.md`](docs/3_Quora_Paraphrase_Detection/task-qqp.md).
 
 ## 3.7) Visualizations
@@ -3719,8 +3723,9 @@ the single-seed values 0.5162 / 0.8885 / 0.8854, mean 0.7634; the table above
 quotes the three-seed mean, which is the figure the method should be judged on.
 
 The submitted multitask model
-is the task-gated MMoE, and `predictions/bert/multitask/` holds its train,
-development and test outputs. Every multitask configuration is statistically
+is the task-gated MMoE. `predictions/bert/multitask/` holds its test outputs
+and `analysis/7_Bonus_Multitask_Classification/predictions/` its train and
+development outputs. Every multitask configuration is statistically
 tied on this metric, so the choice rests on MMoE being the architectural
 contribution of the task rather than on a score difference the metric cannot
 resolve. Per-seed values, all four single-seed controls and the full sparse
@@ -3834,15 +3839,15 @@ group publishes the project-specific card and links it here.
 
 📄 **[2) Semantic Textual Similarity (STS) - Ajay Singh Dhillon](./AI_Usage_Cards/2_Semantic_Textual_Similarity_(STS).pdf)**
 
-📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection_(QQP).pdf)**
+📄 **[3) Quora Paraphrase Detection (QQP) - Mahmoud Abdellahi](./AI_Usage_Cards/3_Quora_Paraphrase_Detection.pdf)**
 
 📄 **[4) BART Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/4_Bart_Paraphrase_Type_Detection.pdf)**
 
-📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_BART_Paraphrase_Type_Generation.pdf)**
+📄 **[5) BART Paraphrase Type Generation - Praveen Babu Geddada](./AI_Usage_Cards/5_Bart_Paraphrase_Type_Generation.pdf)**
 
 📄 **[6) minBERT Paraphrase Type Detection - Nirish Samant](./AI_Usage_Cards/6_minBERT_Paraphrase_Type_Detection.pdf)**
 
-📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Multitask_Classification.pdf)**
+📄 **[7) Multitask Classification (SST + QQP + STS) - Mahmoud Abdellahi](./AI_Usage_Cards/7_Bonus_Multitask_Classification.pdf)**
 
 **What AI was used for:** assistance with writing code and with writing
 documentation. Each card above records the categories for its own task.
