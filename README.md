@@ -84,13 +84,16 @@ sbatch scripts/shared/gpu_sanity.sh          # optional cluster GPU check
 ### Build the submission
 
 ```bash
-python prepare_submit.py --check_only
-python prepare_submit.py --output GroupID_DNLPSS26_TutorName_Part02.zip
+python prepare_submit.py
+mv dnlp_final_project_submission.zip GroupID_DNLPSS26_TutorName_Part02.zip
 ```
 
-`prepare_submit.py` checks exact filenames, headers, row counts, unique IDs and
-full ID coverage against the official test files, packages only the five
-required test outputs, and refuses to build an incomplete ZIP.
+`prepare_submit.py` is the packager shipped with the course repository. It
+walks `predictions/` and writes every file it finds there into
+`dnlp_final_project_submission.zip` under a fixed name, so rename the ZIP
+afterwards. It validates nothing, so check the five required paths yourself
+before running it, and move anything that should not be shipped out of
+`predictions/` first: the whole tree goes in, `_experiments/` included.
 
 ### Repository layout
 
@@ -134,7 +137,7 @@ Work is grouped by task. Each task owns a directory of the same name under
 ├── moe.py                          sparse Mixture-of-Experts layers
 ├── multitask_classifier.py         task heads, routing architectures, CLI
 ├── multitask_training.py           QQP and multitask training engine
-└── prepare_submit.py               submission validator and packager
+└── prepare_submit.py               course-provided submission packager
 ```
 
 Conventions for adding a task contribution, and the merge procedure, are in
@@ -565,6 +568,16 @@ what happens when you check whether that default was a good idea.
 | Development Pearson | **0.4636** |
 
 ## 2.4) Experiments (Part 02)
+
+**If you only read one paragraph, read this one.** Counting shared content
+words gets Spearman 0.670 with no model at all. Fine-tuning BERT on STS-B by
+itself cannot be shown to add anything beyond that word-counting trick, not
+because it fails to raise the score, but because a paired bootstrap cannot
+distinguish its non-lexical contribution from zero. What does work is giving
+the model 942k natural-language-inference pairs before ever seeing STS-B,
+which raises non-lexical signal by an amount the bootstrap can detect and
+lands the final Spearman at 0.7457. Everything below is how we found and
+checked that.
 
 **The shape of this section.** This is not a list of experiments, it is one
 question chasing itself through six sections. We started with something
@@ -1022,8 +1035,9 @@ addition to `multitask_classifier.py`, a `--warmup_steps` flag that defaults to
 | `fromNLI-tunedC` (NLI + unchanged recipe) | 0.7144 | 0.7198 |
 | **`fromNLI-unfrozen-warmup`** | **0.7432** | **0.7457** |
 
-This is our best model. It beats `tunedC` by 0.004 Pearson and by 0.022
-Spearman, and Spearman is the metric we said in 2.1 we care about more. Worth
+This is our best model, and the one whose weights we publish (see 2.5). It
+beats `tunedC` by 0.004 Pearson and by 0.022 Spearman, and Spearman is the
+metric we said in 2.1 we care about more. Worth
 noting: mean-centering, which helped every single-stage model, *hurts* this one
 by 0.009 Pearson, so the pipeline correctly keeps the uncentered predictions.
 An encoder trained on a million sentence pairs apparently does not have the
@@ -1081,6 +1095,9 @@ rather than the bad one, though not by enough to claim.
 The gap holds across the upper half of the network rather than appearing only
 at the readout layer. At layers 10, 11 and 12 the residual probe reads 0.433,
 0.466 and 0.463 for `fromNLI` against 0.395, 0.405 and 0.384 for `tunedC`.
+This is the same probe-vs-trained-readout distinction from 2.4.6: what's
+measured here is signal present in a frozen layer, not what a trained cosine
+head extracts from it, so it does not reopen the layer-11 result above.
 
 ![Paired bootstrap, two-stage model against tunedC](analysis/2_Semantic_Textual_Similarity/plots/residual_bootstrap_ci_fromNLI_vs_tunedC.png)
 

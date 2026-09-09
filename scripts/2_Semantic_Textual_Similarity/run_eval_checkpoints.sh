@@ -31,9 +31,8 @@ mkdir -p results
 # ----------------------------------------------------------------------------
 # Scores checkpoints that were TRAINED but never EVALUATED. No training here.
 #
-# Three tunedC variants have been sitting in models/ with no numbers attached,
-# which is why README section 2.4.6 is still single-seed and why the layer-11
-# readout question in 2.7 is still open:
+# Produced the seed-spread table in README 2.4.6 and the layer-11 readout
+# result there, from three tunedC variants:
 #
 #   tunedC_seed2026, tunedC_seed42 : identical config to tunedC, different seed
 #   tunedC_L11                     : identical config and seed, reads out from

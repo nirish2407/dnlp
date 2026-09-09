@@ -327,7 +327,7 @@ Tracked evidence:
 - `analysis/3_Quora_Paraphrase_Detection/diag/*.json` — per-model diagnostics and the ensemble report
 - `predictions/bert/quora-paraphrase-{train,dev,test}-output.csv` — canonical
   final predictions
-- `tests/3_Quora_Paraphrase_Detection/test_qqp_part2.py` — loss, ensemble-selection and submission-safety
+- `tests/3_Quora_Paraphrase_Detection/test_qqp_part2.py` — loss, ensemble-selection and data-safety
   tests
 - `tests/3_Quora_Paraphrase_Detection/test_reported_numbers.py` — recomputes every
   value in the tables above from the JSON reports and fails if the report and
