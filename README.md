@@ -109,11 +109,11 @@ Work is grouped by task. Each task owns a directory of the same name under
 │   │   ├── predictions/                                                        final train and dev predictions
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
-│   ├── 4_Bart_Paraphrase_Type_Detection/                                       experiment logs
-│   ├── 6_minBert_Paraphrase_Type_Detection/                                    experiment logs
+│   ├── 4_Bart_Paraphrase_Type_Detection/                                       experiment outputs
+│   ├── 6_minBert_Paraphrase_Type_Detection/                                    experiment outputs
 │   └── 7_Bonus_Multitask_Classification/
-│       ├── diag/                   tracked machine-readable metric reports
-│       ├── predictions/            final train and dev predictions
+│       ├── diag/                                                               tracked machine-readable metric reports
+│       ├── predictions/                                                        final train and dev predictions
 │       ├── bonus_d2_summary.py
 │       ├── multitask_final_inference.py
 │       └── multitask_moe_diagnostics.py
