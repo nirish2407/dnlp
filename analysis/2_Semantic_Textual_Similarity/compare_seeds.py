@@ -19,11 +19,9 @@ native_pooling "cls"), would be silently scored under today's mean pooling
 instead of the CLS readout it actually trained and was originally reported
 with. The check below warns rather than reproducing that mismatch quietly.
 
-Deliberately does NOT parse training logs. This project has none: `logs/` has
-been empty every time it's been checked (see README.md section 2.2), which is
-why the training commands documented there had to be reconstructed from each
-checkpoint's own saved args instead. Re-running inference directly from the
-checkpoints is the only source that is actually guaranteed to exist.
+Deliberately does NOT parse training logs. `logs/` is empty for every STS run,
+so re-running inference directly from the checkpoints is the only source that
+is actually guaranteed to exist.
 
     python analysis/2_Semantic_Textual_Similarity/compare_seeds.py \
         --checkpoints models/finetune-6-1e-05-sts-tunedC.pt \
