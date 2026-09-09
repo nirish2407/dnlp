@@ -27,11 +27,10 @@ conda activate dnlp
 cd ~/dnlp
 
 # ----------------------------------------------------------------------------
-# REGENERATES THE SUBMITTED STS PREDICTIONS. This is the step that unblocks
-# submission.
+# REGENERATES THE SUBMITTED STS PREDICTIONS from BEST_CKPT below. Run this
+# any time that checkpoint changes, so the canonical files never drift from
+# whichever model is actually best.
 #
-# The files currently at the canonical paths predate every tuned checkpoint,
-# so the predictions in the repo do not come from our best model. Worse,
 # prepare_submit.py walks predictions/ and bundles EVERY file it finds, so
 # leaving per-experiment variants lying around both bloats the submission and
 # makes it ambiguous which model was actually submitted. The cleanup step

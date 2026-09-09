@@ -26,26 +26,20 @@ conda activate dnlp
 cd ~/dnlp
 
 # ----------------------------------------------------------------------------
-# THE MISSING CONTROL for README section 2.4.7.
+# THE CONTROL for README section 2.4.7.
 #
 # fromNLI-unfrozen-warmup (dev Pearson 0.7432, Spearman 0.7457) changed FOUR
 # things at once relative to tunedC: it started from the NLI bi-encoder, it
 # dropped --freeze_bert_layers, it halved the lr to 5e-06, and it added
-# warmup. So we know the combination beats tunedC and we do NOT know which
-# part earned it.
+# warmup. So we knew the combination beats tunedC but not which part earned it.
 #
 # This run is that same recipe with the NLI checkpoint taken away and nothing
 # else changed. No --init_from_checkpoint, so it starts from vanilla
 # bert-base-uncased. Every other flag is byte-identical to run_sts_from_nli.sh.
 #
-# Reading the result:
-#   * If this lands near 0.743, the gentler recipe did the work and NLI
-#     pretraining contributed little to the dev score. Note that this would
-#     NOT explain the residual-probe gain (+0.078, CI [+0.038, +0.119]),
-#     which a recipe change has no obvious route to producing, so the two
-#     findings would separate.
-#   * If this lands near tunedC's 0.7356 or below, NLI pretraining is what
-#     earned the improvement and section 2.4.7 can drop its main caveat.
+# Result: 0.7070 Pearson, below tunedC's own 0.7356, so the gentler recipe
+# alone does not explain the gain. NLI pretraining does. See the
+# control-newrecipe row in README 2.4.7 / 2.5.
 # ----------------------------------------------------------------------------
 EPOCHS=4
 LR=5e-06
