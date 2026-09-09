@@ -527,8 +527,12 @@ That runs `lexical_baseline_check.py`, `pooling_geometry_analysis.py`,
 into `analysis/2_Semantic_Textual_Similarity/diag/` and
 `analysis/2_Semantic_Textual_Similarity/plots/`.
 
-**Prediction files.** `predictions/bert/sts-similarity-dev-output.csv` and the
-matching test file are generated from `fromNLI-unfrozen-warmup`, our best
+**Prediction files.** Per the tutor's instruction, only the test-set
+prediction belongs under `predictions/`, so
+`predictions/bert/sts-similarity-test-output.csv` is the only submitted file;
+the matching dev predictions live at
+`analysis/2_Semantic_Textual_Similarity/sts-similarity-dev-output.csv`
+instead. Both are generated from `fromNLI-unfrozen-warmup`, our best
 checkpoint, via `scripts/2_Semantic_Textual_Similarity/run_final_predictions.sh`
 (which runs `apply_centering.py` and keeps raw or centered predictions
 depending on which wins on dev, see 2.4.7). Dev predictions score Pearson

@@ -705,9 +705,12 @@ selected checkpoint, and never looked at during development.
 | `tunedC` | 0.384 | no, CI [−0.022, +0.068] |
 | **`fromNLI`** | **0.463** | yes, CI [+0.038, +0.119] |
 
-The submitted dev and test predictions in `predictions/bert/sts-similarity-*-output.csv`
-come from `fromNLI-unfrozen-warmup`, seed 11711, uncentered (centering hurts
-this checkpoint by 0.009 Pearson). Dev predictions score Pearson 0.7432,
+The submitted test predictions in `predictions/bert/sts-similarity-test-output.csv`
+and the dev predictions in
+`analysis/2_Semantic_Textual_Similarity/sts-similarity-dev-output.csv` (moved
+out of `predictions/` per the tutor's instruction that only the test file
+belongs there) come from `fromNLI-unfrozen-warmup`, seed 11711, uncentered
+(centering hurts this checkpoint by 0.009 Pearson). Dev predictions score Pearson 0.7432,
 Spearman 0.7457 against gold, with full 1,430/1,430 id coverage on both dev
 and test files. Report the 3-seed mean (0.7419 / 0.7443) rather than the
 single-seed number as the figure the method should be judged on.
@@ -810,8 +813,11 @@ Tracked evidence:
 - `analysis/2_Semantic_Textual_Similarity/diag/*.json` — one report per
   script per checkpoint; every table in this document traces back to one of
   these files.
-- `predictions/bert/sts-similarity-{dev,test}-output.csv` — canonical
-  submitted predictions.
+- `predictions/bert/sts-similarity-test-output.csv` — canonical submitted
+  test prediction.
+- `analysis/2_Semantic_Textual_Similarity/sts-similarity-dev-output.csv` —
+  canonical dev prediction; moved out of `predictions/` since only the test
+  file belongs there.
 - `analysis/2_Semantic_Textual_Similarity/plots/*.png` — every figure
   referenced above.
 

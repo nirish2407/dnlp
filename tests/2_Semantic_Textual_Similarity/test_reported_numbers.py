@@ -18,6 +18,7 @@ import re
 import unittest
 
 from tests.report_tables import (
+    ANALYSIS,
     STS_TASK,
     TOLERANCE,
     ReportedNumbersTest,
@@ -205,7 +206,11 @@ class STSReleasedWeightsTest(unittest.TestCase):
         # default comma delimiter is the wrong tool here.
         with open("data/sts-similarity-dev.csv", encoding="utf-8") as fp:
             gold_ids = {row["id"] for row in csv.DictReader(fp)}
-        with open("predictions/bert/sts-similarity-dev-output.csv", encoding="utf-8") as fp:
+        # Only the test-set prediction belongs under predictions/, per the
+        # tutor's instruction, so the dev prediction lives next to the rest
+        # of the STS diagnostics instead.
+        dev_path = os.path.join(ANALYSIS, STS_TASK, "sts-similarity-dev-output.csv")
+        with open(dev_path, encoding="utf-8") as fp:
             next(fp)  # header
             pred_ids = {line.split("\t")[0] for line in fp if line.strip()}
         self.assertEqual(gold_ids, pred_ids)
