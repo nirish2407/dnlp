@@ -185,14 +185,14 @@ class MultitaskBERT(nn.Module):
                 dense_hidden=int(getattr(config, "mt_dense_hidden", 768)),
                 dropout_prob=config.hidden_dropout_prob,
             )
-
-        for head in (
-            self.sentiment_classifier,
-            self.similarity_classifier,
-        ):
-            if head is not None:
-                nn.init.normal_(head.weight, mean=0.0, std=0.02)
-                nn.init.zeros_(head.bias)
+        if not self.legacy:
+            for head in (
+                self.sentiment_classifier,
+                self.similarity_classifier,
+            ):
+                if head is not None:
+                    nn.init.normal_(head.weight, mean=0.0, std=0.02)
+                    nn.init.zeros_(head.bias)
 
     def route_representation(self, pooled, task):
         return pooled if self.router is None else self.router(pooled, task)
@@ -612,13 +612,42 @@ def train_multitask(args):
                 b_labels = b_labels.to(device)
 
                 optimizer.zero_grad()
-                logits = model.predict_sentiment(b_ids, b_mask)
-                loss = F.cross_entropy(logits, b_labels.view(-1))
+
+                if args.rdrop_alpha > 0.0:
+                    # Two stochastic forward passes through the same SST model.
+                    logits1 = model.predict_sentiment(b_ids, b_mask)
+                    logits2 = model.predict_sentiment(b_ids, b_mask)
+
+                    labels = b_labels.view(-1)
+
+                    # Standard classification loss.
+                    ce_loss = 0.5 * (
+                        F.cross_entropy(logits1, labels)
+                        + F.cross_entropy(logits2, labels)
+                    )
+
+                    # R-Drop consistency loss.
+                    log_p = F.log_softmax(logits1, dim=-1)
+                    log_q = F.log_softmax(logits2, dim=-1)
+                    p = log_p.exp()
+                    q = log_q.exp()
+
+                    kl_loss = 0.5 * (
+                        F.kl_div(log_p, q, reduction="batchmean")
+                        + F.kl_div(log_q, p, reduction="batchmean")
+                    )
+
+                    loss = ce_loss + args.rdrop_alpha * kl_loss
+
+                else:
+                    # Original SST behaviour.
+                    logits = model.predict_sentiment(b_ids, b_mask)
+                    loss = F.cross_entropy(logits, b_labels.view(-1))
+
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
                 optimizer.step()
                 scheduler.step()
-
                 train_loss += loss.item()
                 num_batches += 1
 
