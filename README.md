@@ -360,8 +360,6 @@ This is an absolute improvement of **0.006**, or **0.6 percentage points**.
 
 The architecture stays simple. The improvement comes from making the model more consistent under dropout instead of adding a larger classifier or changing the BERT representation.
 
-R Drop requires two forward passes during training. This increased training time from about 18 seconds per epoch to about 33 seconds per epoch in our runs.
-
 ### 1.4.7) R Drop Alpha 0.5 Experiment
 
 We also tested a smaller R Drop weight of `alpha = 0.5`.
@@ -375,8 +373,6 @@ We also tested a smaller R Drop weight of `alpha = 0.5`.
 | 5 | 0.545 | 0.930 | 0.521 |
 
 The best development accuracy was **0.529** at epoch 4.
-
-This run was completed before the SST only ETPC head isolation was added. It therefore used 113,068,090 trainable parameters instead of 109,487,622.
 
 The additional ETPC parameters were not used by the SST forward pass, but their initialization changed the random number state. For this reason, this result is kept as an exploratory experiment and is not treated as a fully controlled comparison with the final alpha 1.0 run.
 
@@ -401,7 +397,7 @@ For the final R Drop comparison, seed 11711 was used for both the baseline and t
 
 | Experiment | Main Configuration | Best Dev Accuracy |
 |---|---|---:|
-| Tuned SST baseline | lr 2e-5, batch 64, 5 epochs, alpha 0.0 | 0.530 |
+| SST baseline | pooler_output, linear classifier, lr 2e-5, batch 64, 5 epochs | 0.530 |
 | Label smoothing | smoothing 0.1 | 0.528 |
 | Learning rate scheduler | 10 percent warmup followed by linear decay | 0.525 |
 | Label smoothing with clipping | smoothing 0.05 with gradient clipping | 0.527 |
@@ -422,7 +418,7 @@ Several Part 2 experiments were tested before the final model. Label smoothing, 
 
 The alpha 0.5 R Drop experiment reached 0.529. Since this run happened before the SST only ETPC head isolation, it is treated as exploratory rather than as the final controlled comparison.
 
-The final comparison keeps the same SST architecture and the same training configuration while changing the R Drop setting.
+The final comparison keeps the same SST architecture in both models: BERT `pooler_output`, dropout, and a linear 768 → 5 classifier. The learning rate, batch size, number of epochs, and random seed also remain the same. The main difference is the R Drop training objective.
 
 With R Drop disabled, the model reached **0.530** development accuracy.
 
@@ -431,8 +427,6 @@ With R Drop enabled using `alpha = 1.0`, the model reached **0.536** development
 The best R Drop result appeared at epoch 4.
 
 This suggests that improving consistency under dropout was more useful than increasing classifier complexity or changing the sentence representation.
-
-The final SST model therefore keeps the original simple BERT architecture and uses R Drop as the main Part 2 improvement. The final best development accuracy is **0.536**.
 
 # 2) Semantic Textual Similarity (STS)
 
