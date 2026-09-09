@@ -4,9 +4,11 @@
 The re-lexicalization figure.
 
 Builds the project's headline plot entirely from the residual_probe_*.json files
-already in results/ -- no BERT forward passes, no GPU, no retraining. Read-only
-with respect to every existing result: it writes one new PNG and touches nothing
-else.
+already in analysis/2_Semantic_Textual_Similarity/diag/ -- no BERT forward passes, no GPU, no
+retraining. Read-only with respect to every existing result: it writes one new
+PNG and touches nothing else. Run as the last step of run_all_analysis.py, or
+standalone once residualized_probe_analysis.py has produced its JSON for
+random_init, pretrained, part1, meanpool and tunedC.
 
 The claim the figure makes, in two panels at a fixed pooling method:
 
@@ -231,10 +233,11 @@ def print_table(data, pooling):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--results_dir", type=str, default="results/")
+    parser.add_argument("--results_dir", type=str, default="analysis/2_Semantic_Textual_Similarity/diag/")
     parser.add_argument("--pooling", type=str, default="mean_no_special")
     parser.add_argument(
-        "--out", type=str, default="results/plots/relexicalization.png"
+        "--out", type=str,
+        default="analysis/2_Semantic_Textual_Similarity/plots/relexicalization.png",
     )
     args = parser.parse_args()
 
