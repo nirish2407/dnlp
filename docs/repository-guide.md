@@ -101,7 +101,7 @@ These root modules are shared across tasks and must not be duplicated:
 | `analysis/7_Bonus_Multitask_Classification/bonus_d2_summary.py` | development scoring of every Bonus D.2 checkpoint |
 | `bart_detection.py` | paraphrase-type detection pipeline |
 | `bart_generation.py` | paraphrase-type generation pipeline |
-| `prepare_submit.py` | submission validation and ZIP creation |
+| `prepare_submit.py` | course-provided ZIP creation |
 
 `evaluation.py` and `multitask_classifier.py` are the likeliest merge-conflict
 points. Resolve conflicts semantically: preserve existing task behaviour, keep
@@ -191,7 +191,7 @@ the ZIP.
    ```bash
    cd sanity_test && python optimizer_test.py && python sanity_check.py && cd ..
    python -m unittest discover -s tests -t . -v
-   python prepare_submit.py --check_only
+   python prepare_submit.py
    ```
 
 ## Generated and local-only files

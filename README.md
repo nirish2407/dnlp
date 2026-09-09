@@ -84,13 +84,16 @@ sbatch scripts/shared/gpu_sanity.sh          # optional cluster GPU check
 ### Build the submission
 
 ```bash
-python prepare_submit.py --check_only
-python prepare_submit.py --output GroupID_DNLPSS26_TutorName_Part02.zip
+python prepare_submit.py
+mv dnlp_final_project_submission.zip GroupID_DNLPSS26_TutorName_Part02.zip
 ```
 
-`prepare_submit.py` checks exact filenames, headers, row counts, unique IDs and
-full ID coverage against the official test files, packages only the five
-required test outputs, and refuses to build an incomplete ZIP.
+`prepare_submit.py` is the packager shipped with the course repository. It
+walks `predictions/` and writes every file it finds there into
+`dnlp_final_project_submission.zip` under a fixed name, so rename the ZIP
+afterwards. It validates nothing, so check the five required paths yourself
+before running it, and move anything that should not be shipped out of
+`predictions/` first: the whole tree goes in, `_experiments/` included.
 
 ### Repository layout
 
@@ -134,7 +137,7 @@ Work is grouped by task. Each task owns a directory of the same name under
 ├── moe.py                          sparse Mixture-of-Experts layers
 ├── multitask_classifier.py         task heads, routing architectures, CLI
 ├── multitask_training.py           QQP and multitask training engine
-└── prepare_submit.py               submission validator and packager
+└── prepare_submit.py               course-provided submission packager
 ```
 
 Conventions for adding a task contribution, and the merge procedure, are in
