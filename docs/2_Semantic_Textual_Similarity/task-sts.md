@@ -12,7 +12,7 @@ epochs with a gentle recipe built for a warm start.
 
 ## Contents
 
-- [Outcome](#outcome) — the headline numbers
+- [Outcome](#outcome) — the headline  numbers
 - [Architecture](#architecture) — what the baseline computes and what Part 2 changes
 - [Experimental protocol](#experimental-protocol)
 - [Experiments](#experiments) — one question per subsection, in the order they were actually asked
