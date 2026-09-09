@@ -20,6 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ANALYSIS = os.path.join(ROOT, "analysis")
 
 QQP_TASK = "3_Quora_Paraphrase_Detection"
+STS_TASK = "2_Semantic_Textual_Similarity"
 BONUS_TASK = "7_Bonus_Multitask_Classification"
 
 # Half of the last printed digit: the largest error pure rounding can produce.

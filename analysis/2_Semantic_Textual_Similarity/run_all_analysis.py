@@ -5,7 +5,10 @@ Runs the whole analysis suite in one go, over the same --checkpoints for each.
 
 lexical_baseline_check.py has to go first since it writes the lexical floor
 everything else reads. Checkpoints are all existence-checked up front so a
-missing one fails immediately instead of halfway through.
+missing one fails immediately instead of halfway through. The final step,
+relexicalization_plot.py, only needs random_init/pretrained/part1/meanpool/
+tunedC's residual-probe JSON (already written by step 3) and is skipped with
+a message if any of those five tags weren't requested.
 
     python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py --checkpoints part1 meanpool tunedC --use_gpu
 """
@@ -139,31 +142,50 @@ def main():
 
     # has to be first, writes the lexical floor the others read
     run_step_for_tags(
-        "1/5 lexical_baseline_check.py (canonical lexical floor)",
+        "1/6 lexical_baseline_check.py (canonical lexical floor)",
         "lexical_baseline_check.py", [], args.checkpoints, args,
     )
 
     run_step_for_tags(
-        "2/5 pooling_geometry_analysis.py",
+        "2/6 pooling_geometry_analysis.py",
         "pooling_geometry_analysis.py", [], args.checkpoints, args,
     )
 
     run_step_for_tags(
-        "3/5 residualized_probe_analysis.py",
+        "3/6 residualized_probe_analysis.py",
         "residualized_probe_analysis.py", ["--residualize_against", args.residualize_against],
         args.checkpoints, args,
     )
 
     run_step_for_tags(
-        "4/5 layer_analysis.py",
+        "4/6 layer_analysis.py",
         "layer_analysis.py", [], args.checkpoints, args,
     )
 
     run_step_for_tags(
-        "5/5 linear_alignment_probe.py",
+        "5/6 linear_alignment_probe.py",
         "linear_alignment_probe.py", ["--epochs", str(args.alignment_epochs)],
         args.checkpoints, args,
     )
+
+    # Not a per-tag step like the five above: it reads the fixed comparison
+    # set (random_init plus the four SERIES tags in relexicalization_plot.py)
+    # rather than whatever subset of --checkpoints was requested, so it only
+    # runs when all five of those are present.
+    relexicalization_tags = {"random_init", "pretrained", "part1", "meanpool", "tunedC"}
+    if relexicalization_tags.issubset(args.checkpoints):
+        run_step(
+            "6/6 relexicalization_plot.py",
+            [
+                sys.executable, os.path.join(_SCRIPT_DIR, "relexicalization_plot.py"),
+                "--results_dir", args.output_dir,
+                "--out", os.path.join(args.plot_dir, "relexicalization.png"),
+            ],
+        )
+    else:
+        missing = relexicalization_tags - set(args.checkpoints)
+        print(f"\n[6/6 relexicalization_plot.py] skipped -- missing {', '.join(sorted(missing))} "
+              f"from --checkpoints")
 
     total = time.time() - overall_start
     print(f"\n{'=' * 70}\nComplete analysis suite finished in {total / 60:.1f} min "

@@ -12,11 +12,11 @@ import os
 import re
 import unittest
 
-from tests.report_tables import ANALYSIS, ROOT, BONUS_TASK, QQP_TASK
+from tests.report_tables import ANALYSIS, ROOT, BONUS_TASK, QQP_TASK, STS_TASK
 
 
 ROOT_MARKER = "multitask_classifier.py"
-TASKS = (QQP_TASK, BONUS_TASK)
+TASKS = (QQP_TASK, BONUS_TASK, STS_TASK)
 
 
 def analysis_programs():
@@ -42,14 +42,18 @@ class RepositoryRootResolutionTest(unittest.TestCase):
                 if "sys.path.insert" not in source:
                     continue
                 # The depth the program assumes, taken from its own source.
-                levels = len(
-                    re.findall(
-                        r"os\.path\.dirname\(", 
-                        re.search(
-                            r"_REPO_ROOT = (.*?)\n\)", source, re.S
-                        ).group(1) + ")",
+                # Two styles exist: a named _REPO_ROOT built over several
+                # lines (QQP, Bonus), or the whole dirname(dirname(...))
+                # chain inlined straight into sys.path.insert on one line
+                # (STS). Count os.path.dirname( either way.
+                named = re.search(r"_REPO_ROOT = (.*?)\n\)", source, re.S)
+                if named:
+                    levels = len(re.findall(r"os\.path\.dirname\(", named.group(1) + ")"))
+                else:
+                    insert_line = next(
+                        line for line in source.splitlines() if "sys.path.insert(0," in line
                     )
-                )
+                    levels = insert_line.count("os.path.dirname(")
                 computed = os.path.abspath(path)
                 for _ in range(levels):
                     computed = os.path.dirname(computed)
