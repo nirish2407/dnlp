@@ -790,6 +790,18 @@ python multitask_classifier.py \
 python analysis/2_Semantic_Textual_Similarity/run_all_analysis.py \
     --checkpoints random_init pretrained part1 meanpool tunedC --use_gpu
 
+# The rank-reduced, random-init variant of Experiment 4's linear alignment
+# (rank 64/128/256 plus the completing full-rank point, all on the pretrained
+# checkpoint's layer-12 CLS representation)
+for RANK in 64 128 256; do
+    python analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
+        --checkpoints pretrained --layer 12 --pooling cls \
+        --rank $RANK --no-identity_init --use_gpu
+done
+python analysis/2_Semantic_Textual_Similarity/linear_alignment_probe.py \
+    --checkpoints pretrained --layer 12 --pooling cls \
+    --no-identity_init --use_gpu
+
 # Seed replicates and the layer-11 ablation (Experiments 6 and 7)
 sbatch scripts/2_Semantic_Textual_Similarity/run_eval_checkpoints.sh
 
