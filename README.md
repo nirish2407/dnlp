@@ -104,13 +104,19 @@ Work is grouped by task. Each task owns a directory of the same name under
 .
 ├── AI_Usage_Cards/                                                             one card per task
 ├── analysis/                                                                   evaluation and diagnostic programs
+│   ├── 2_Semantic_Textual_Similarity/
+│   │   ├── diag/                                                               tracked machine-readable metric reports
+│   │   ├── plots/                                                              figures referenced in the report
+│   │   ├── sts-similarity-dev-output.csv                                       canonical dev prediction
+│   │   ├── run_all_analysis.py
+│   │   ├── nli_pretrain.py
+│   │   └── apply_centering.py
 │   ├── 3_Quora_Paraphrase_Detection/
 │   │   ├── diag/                                                               tracked machine-readable metric reports
 │   │   ├── predictions/                                                        final train and dev predictions
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
 │   ├── 4_Bart_Paraphrase_Type_Detection/                                       experiment outputs
-│   ├── 6_minBert_Paraphrase_Type_Detection/                                    experiment outputs
 │   └── 7_Bonus_Multitask_Classification/
 │       ├── diag/                                                               tracked machine-readable metric reports
 │       ├── predictions/                                                        final train and dev predictions
@@ -119,21 +125,25 @@ Work is grouped by task. Each task owns a directory of the same name under
 │       └── multitask_moe_diagnostics.py
 ├── data/                                                                       course datasets (external data is ignored)
 ├── docs/                                                                       extended per-task method and result reports
+│   ├── 2_Semantic_Textual_Similarity/task-sts.md
 │   ├── 3_Quora_Paraphrase_Detection/task-qqp.md
 │   ├── 4_Bart_Paraphrase_Type_Detection/4_Bart_Paraphrase_Type_Detection.md
 │   ├── 7_Bonus_Multitask_Classification/bonus-d2-multitask.md
 │   ├── repository-guide.md                                                     shared conventions
 │   └── task-report-template.md                                                 shared template
 ├── predictions/
-│   ├── {bert,bart}/                                                            Model Outputs
+│   ├── {bert,bart}/                                                            canonical model outputs (STS, QQP and BONUS D.2
+│   │                                                                           keep only their test files here)
 ├── sanity_test/                                                                course-provided minBERT and AdamW checks
-├── scripts/                                                                    SLURM launchers and Miscellaneous Python Scripts
+├── scripts/                                                                    SLURM launchers and miscellaneous Python scripts
+│   ├── 2_Semantic_Textual_Similarity/
 │   ├── 3_Quora_Paraphrase_Detection/
 │   ├── 4_Bart_Paraphrase_Type_Detection/
 │   ├── 6_minBert_Paraphrase_Type_Detection/
 │   ├── 7_Bonus_Multitask_Classification/
 │   └── shared/
 ├── tests/                                                                      focused regression tests
+│   ├── 2_Semantic_Textual_Similarity/
 │   ├── 3_Quora_Paraphrase_Detection/
 │   ├── 7_Bonus_Multitask_Classification/
 │   ├── report_tables.py                                                        shared README-table checking helpers
