@@ -45,6 +45,7 @@ directory is named `<n>_<Task_Name>`, where `n` is its section number in
 | 3) Quora Paraphrase Detection | `3_Quora_Paraphrase_Detection` |
 | 4) BART Paraphrase Type Detection | `4_Bart_Paraphrase_Type_Detection` |
 | 5) BART Paraphrase Type Generation | `5_BART_Paraphrase_Type_Generation` |
+| 6) BONUS minBert Paraphrase Type Detection | `6_minBert_Paraphrase_Type_Detection` |
 | 7) BONUS Multitask Classification | `7_Bonus_Multitask_Classification` |
 
 The same names are used by the AI Usage Cards in `AI_Usage_Cards/`, so a task

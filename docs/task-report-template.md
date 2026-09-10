@@ -1,4 +1,4 @@
-# Task report template
+# Task report template (For Further Research / Future Work)
 
 Every task in this project gets one report under `docs/<n>_<Task_Name>/`. The
 top-level `README.md` keeps only the summary tables the course template asks
@@ -9,7 +9,7 @@ that the five task reports can be read side by side.
 
 ---
 
-# <Task name> (<dataset>)
+# Task Name <Task name> (<dataset>)
 
 One paragraph: what the task is, which metric decides it, and what the final
 model is.
