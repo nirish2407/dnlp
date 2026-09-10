@@ -108,9 +108,20 @@ Work is grouped by task. Each task owns a directory of the same name under
 │   │   ├── diag/                                                               tracked machine-readable metric reports
 │   │   ├── plots/                                                              figures referenced in the report
 │   │   ├── sts-similarity-dev-output.csv                                       canonical dev prediction
-│   │   ├── run_all_analysis.py
+│   │   ├── apply_centering.py
+│   │   ├── compare_seeds.py
+│   │   ├── export_hf.py
+│   │   ├── layer_analysis.py
+│   │   ├── lexical_baseline_check.py
+│   │   ├── linear_alignment_probe.py
 │   │   ├── nli_pretrain.py
-│   │   └── apply_centering.py
+│   │   ├── pooling_geometry_analysis.py
+│   │   ├── preprocess_nli.py
+│   │   ├── relexicalization_plot.py
+│   │   ├── residual_bootstrap.py
+│   │   ├── residualized_probe_analysis.py
+│   │   ├── run_all_analysis.py
+│   │   └── sanity_check_meanpool.py
 │   ├── 3_Quora_Paraphrase_Detection/
 │   │   ├── diag/                                                               tracked machine-readable metric reports
 │   │   ├── predictions/                                                        final train and dev predictions
