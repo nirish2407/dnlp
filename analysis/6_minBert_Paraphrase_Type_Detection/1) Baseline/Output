@@ -1,0 +1,83 @@
+(dnlp) python -u multitask_classifier.py --use_gpu --local_files_only --option finetune --task etpc --lr 1e-4
+Loaded 7898 train examples from data/sst-sentiment-train.csv
+Loaded 135134 train examples from data/quora-paraphrase-train.csv
+Loaded 5719 train examples from data/sts-similarity-train.csv
+Loaded 2179 train examples from data/etpc-paraphrase-minBert-split-train.csv
+Loaded 1974 train examples from data/sst-sentiment-dev.csv
+Loaded 33783 train examples from data/quora-paraphrase-dev.csv
+Loaded 1430 train examples from data/sts-similarity-dev.csv
+Loaded 551 train examples from data/etpc-paraphrase-minBert-split-dev.csv
+------------------------------
+    BERT Model Configuration
+------------------------------
+{'batch_size': 64,
+ 'epochs': 10,
+ 'filepath': 'models/finetune-10-0.0001-etpc.pt',
+ 'hidden_dropout_prob': 0.3,
+ 'local_files_only': True,
+ 'lr': 0.0001,
+ 'option': 'finetune',
+ 'seed': 11711,
+ 'task': 'etpc',
+ 'use_gpu': True}
+------------------------------
+Using device: cuda
+Training task: etpc
+Starting training for 10 epoch(s)...
+train-etpc-01: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:51<00:00,  1.48s/it]
+Paraphrase Type detection accuracy: 0.068
+Paraphrase Type detection accuracy: 0.040
+Epoch 01 (etpc): train loss :: 0.333, train :: 0.068, dev :: 0.040
+Saving the model to models/finetune-10-0.0001-etpc.pt.
+train-etpc-02: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.43s/it]
+Paraphrase Type detection accuracy: 0.068
+Paraphrase Type detection accuracy: 0.040
+Epoch 02 (etpc): train loss :: 0.276, train :: 0.068, dev :: 0.040
+train-etpc-03: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.44s/it]
+Paraphrase Type detection accuracy: 0.068
+Paraphrase Type detection accuracy: 0.040
+Epoch 03 (etpc): train loss :: 0.273, train :: 0.068, dev :: 0.040
+train-etpc-04: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.44s/it]
+Paraphrase Type detection accuracy: 0.068
+Paraphrase Type detection accuracy: 0.040
+Epoch 04 (etpc): train loss :: 0.272, train :: 0.068, dev :: 0.040
+train-etpc-05: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.45s/it]
+Paraphrase Type detection accuracy: 0.074
+Paraphrase Type detection accuracy: 0.053
+Epoch 05 (etpc): train loss :: 0.262, train :: 0.074, dev :: 0.053
+Saving the model to models/finetune-10-0.0001-etpc.pt.
+train-etpc-06: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.44s/it]
+Paraphrase Type detection accuracy: 0.078
+Paraphrase Type detection accuracy: 0.053
+Epoch 06 (etpc): train loss :: 0.257, train :: 0.078, dev :: 0.053
+train-etpc-07: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:50<00:00,  1.44s/it]
+Paraphrase Type detection accuracy: 0.083
+Paraphrase Type detection accuracy: 0.044
+Epoch 07 (etpc): train loss :: 0.248, train :: 0.083, dev :: 0.044
+train-etpc-08: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:48<00:00,  1.38s/it]
+Paraphrase Type detection accuracy: 0.090
+Paraphrase Type detection accuracy: 0.062
+Epoch 08 (etpc): train loss :: 0.238, train :: 0.090, dev :: 0.062
+Saving the model to models/finetune-10-0.0001-etpc.pt.
+train-etpc-09: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:48<00:00,  1.39s/it]
+Paraphrase Type detection accuracy: 0.099
+Paraphrase Type detection accuracy: 0.067
+Epoch 09 (etpc): train loss :: 0.230, train :: 0.099, dev :: 0.067
+Saving the model to models/finetune-10-0.0001-etpc.pt.
+train-etpc-10: 100%|██████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████████| 35/35 [00:48<00:00,  1.39s/it]
+Paraphrase Type detection accuracy: 0.132
+Paraphrase Type detection accuracy: 0.073
+Epoch 10 (etpc): train loss :: 0.219, train :: 0.132, dev :: 0.073
+Saving the model to models/finetune-10-0.0001-etpc.pt.
+Loaded model to test from models/finetune-10-0.0001-etpc.pt
+Loaded 1975 test examples from data/sst-sentiment-test-student.csv
+Loaded 33783 test examples from data/quora-paraphrase-test-student.csv
+Loaded 1430 test examples from data/sts-similarity-test-student.csv
+Loaded 585 test examples from data/etpc-paraphrase-detection-test-student.csv
+Loaded 1974 dev examples from data/sst-sentiment-dev.csv
+Loaded 33783 dev examples from data/quora-paraphrase-dev.csv
+Loaded 1430 dev examples from data/sts-similarity-dev.csv
+Loaded 551 dev examples from data/etpc-paraphrase-minBert-split-dev.csv
+Paraphrase Type detection accuracy: 0.073
+dev etpc acc :: 0.073
+(dnlp)

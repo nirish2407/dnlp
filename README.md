@@ -128,6 +128,7 @@ Work is grouped by task. Each task owns a directory of the same name under
 │   │   ├── qqp_diagnostics.py
 │   │   └── qqp_ensemble.py
 │   ├── 4_Bart_Paraphrase_Type_Detection/                                       experiment outputs
+│   ├── 6_minBert_Paraphrase_Type_Detection/                                    experiment outputs
 │   └── 7_Bonus_Multitask_Classification/
 │       ├── diag/                                                               tracked machine-readable metric reports
 │       ├── predictions/                                                        final train and dev predictions
@@ -1719,7 +1720,7 @@ pip install optuna
 
 **optuna:** The Optuna library is used for automatic hyperparameter search/optimization. It tests different combinations of learning rate, weight decay, dropout, and warmup ratio, etc and selects the combination that achieves the highest Dev MCC.
 
-### File Structure
+### File Structure:
 
 ```
 ├── AI_Usage_Cards/
@@ -3593,7 +3594,7 @@ For every sentence pair:
 
 The trained checkpoint contains the model parameters, optimizer state, model configuration, arguments, and random-number-generator states, allowing the experiment to be reproduced from the saved checkpoint.
 
-#### 6.3.5) Baseline Results
+### 6.3.5) Baseline Results
 
 The minBERT paraphrase type detection model was fine-tuned for 10 epochs using a learning rate of \(1\times10^{-4}\), batch size 64, and the AdamW optimizer. The model was evaluated on the training and development sets after every epoch. The development accuracy was used to select the best model checkpoint.
 
@@ -3759,33 +3760,9 @@ The best-performing configuration is:
 - `paraphrase_type_mode` = cross
 - `seed` = 11711
 
-## 6.5) Model Comparison: BART (Task 4) vs minBERT (Bonus D.1)
+## 6.5) Results
 
-### 6.5.1) Model scale and pretraining data
-
-bart-large (used in `bart_detection.py`) has ~400M parameters and was pretrained with a denoising objective (text infilling, sentence permutation) over large corpora, i.e. training it to reconstruct corrupted text gives it strong sentence-level and paraphrastic understanding. BART’s larger size and richer pre-training give it a much stronger starting representation for detecting subtle lexical, syntactic, and semantic transformations.
-
-minBERT is the base-sized model (~110M params, `bert-base-uncased`). minBERT is fundamentally handicapped here by a smaller pretrained backbone. The smaller capacity and simpler encoder-only design struggle with the fine-grained distinctions required by 26 paraphrase types.
-
-| Aspect | minBERT (BERT-base) | BART-large |
-|---|---|---|
-| Type | Encoder-only | Encoder-Decoder |
-| Parameters | ~110M | ~400M |
-| Hidden size | 768 | 1024 |
-| Layers | 12 | 12 encoder + 12 decoder |
-| Pre-training | MLM + Next Sentence Prediction | Denoising (text infilling, sentence permutation, token deletion, etc.) |
-
-### 6.5.2) Task difficulty vs. dataset size
-
-ETPC has only ~3,900 sentence pairs, split across train/dev/test, for a 26-label multi-label problem, it has very little data per label.
-
-A larger, better-pretrained model like BART-large generalizes better from this small a fine-tuning set.
-
-minBERT has much less capacity to compensate.
-
-## 6.6) Results
-
-### 6.6.1) Baseline Results
+### 6.5.1) Baseline Results
 
 | Epoch | Training Loss | Training Accuracy | Development Accuracy |
 |---:|---:|---:|---:|
@@ -3802,7 +3779,7 @@ minBERT has much less capacity to compensate.
 
 Final development Accuracy = **0.073**
 
-### 6.6.2) Part II Results
+### 6.5.2) Part II Results
 
 Run the modified minBert paraphrase detection model with the following configuration:
 
@@ -3841,6 +3818,30 @@ Final development Accuracy = **0.076**
 **Part II demonstrates a clear improvement over the Part I baseline, increasing development accuracy from 0.073 to 0.076. The substantially lower training loss and improved generalization highlight the effectiveness of the cross-encoder, Focal Loss, multi-label stratified splitting and optimized fine-tuning strategy.**
 
 > **Note on Reproducibility:** The accuracy reported above can be recreated on any machine by enabling deterministic execution and using the following additional settings: `PYTHONHASHSEED=11711`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `torch.use_deterministic_algorithms(True)`, `torch.backends.cuda.matmul.allow_tf32=False`, and `torch.backends.cudnn.allow_tf32=False`. The same seed should be used consistently during training. These settings ensure deterministic hashing and computation, allowing the reported training and development accuracy to be reproduced consistently across machines.
+
+## 6.6) Model Comparison: BART (Task 4) vs minBERT (Bonus D.1)
+
+### 6.6.1) Model scale and pretraining data
+
+bart-large (used in `bart_detection.py`) has ~400M parameters and was pretrained with a denoising objective (text infilling, sentence permutation) over large corpora, i.e. training it to reconstruct corrupted text gives it strong sentence-level and paraphrastic understanding. BART’s larger size and richer pre-training give it a much stronger starting representation for detecting subtle lexical, syntactic, and semantic transformations.
+
+minBERT is the base-sized model (~110M params, `bert-base-uncased`). minBERT is fundamentally handicapped here by a smaller pretrained backbone. The smaller capacity and simpler encoder-only design struggle with the fine-grained distinctions required by 26 paraphrase types.
+
+| Aspect | minBERT (BERT-base) | BART-large |
+|---|---|---|
+| Type | Encoder-only | Encoder-Decoder |
+| Parameters | ~110M | ~400M |
+| Hidden size | 768 | 1024 |
+| Layers | 12 | 12 encoder + 12 decoder |
+| Pre-training | MLM + Next Sentence Prediction | Denoising (text infilling, sentence permutation, token deletion, etc.) |
+
+### 6.6.2) Task difficulty vs. dataset size
+
+ETPC has only ~3,900 sentence pairs, split across train/dev/test, for a 26-label multi-label problem, it has very little data per label.
+
+A larger, better-pretrained model like BART-large generalizes better from this small fine-tuning set.
+
+minBERT has much less capacity to compensate.
 
 ## 6.7) References
 
