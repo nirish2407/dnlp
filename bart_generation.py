@@ -568,26 +568,27 @@ def reward_function(source, prediction, target, method):
 
     raise ValueError(f"Unknown reward method: {method}")
 
-
 def sequence_log_probability(model, input_ids, attention_mask, generated_ids, tokenizer):
-    # Get the model logits for the generated sequence.
-    outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=generated_ids)
+    decoder_input_ids = generated_ids[:, :-1].contiguous()
+    labels = generated_ids[:, 1:].contiguous()
 
-    # Shift the logits and labels so each token is compared with the next token.
-    logits = outputs.logits[:, :-1, :]
-    labels = generated_ids[:, 1:]
+    outputs = model(
+        input_ids=input_ids,
+        attention_mask=attention_mask,
+        decoder_input_ids=decoder_input_ids
+    )
 
-    # Convert logits to log probabilities.
+    logits = outputs.logits.contiguous()
     log_probs = F.log_softmax(logits, dim=-1)
 
-    # Select the probability of each generated token.
-    token_log_probs = log_probs.gather(2, labels.unsqueeze(-1)).squeeze(-1)
+    token_log_probs = log_probs.gather(
+        2,
+        labels.unsqueeze(-1)
+    ).squeeze(-1)
 
-    # Ignore padding tokens when calculating the sequence probability.
     mask = (labels != tokenizer.pad_token_id).float()
 
     return (token_log_probs * mask).sum(1) / mask.sum(1).clamp_min(1.0)
-
 
 def scst_train(model, train_dataset, tokenizer, device, reward_method, epochs=2, lr=5e-7):
     # Use a small learning rate because the starting model is already fine-tuned.

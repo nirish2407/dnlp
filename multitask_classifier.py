@@ -1172,8 +1172,8 @@ def get_args():
     parser.add_argument("--sts_dev", type=str, default="data/sts-similarity-dev.csv")
     parser.add_argument("--sts_test", type=str, default="data/sts-similarity-test-student.csv")
 
-    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-minBert-split-train.csv")
-    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-minBert-split-dev.csv")
+    parser.add_argument("--etpc_train", type=str, default="data/etpc-paraphrase-minBert-stratified-split-train.csv")
+    parser.add_argument("--etpc_dev", type=str, default="data/etpc-paraphrase-minBert-stratified-split-dev.csv")
     parser.add_argument(
         "--etpc_test", type=str, default="data/etpc-paraphrase-detection-test-student.csv"
     )
