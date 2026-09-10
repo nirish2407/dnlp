@@ -2485,6 +2485,8 @@ Overall, the improvements in Part II provide a meaningful gain in model quality.
 
 - Srivastava, N., et al. (2014). [Dropout: A Simple Way to Prevent Neural Networks from Overfitting](https://jmlr.org/papers/v15/srivastava14a.html).
 
+- Loshchilov, I., & Hutter, F. (2019). [Decoupled Weight Decay Regularization](https://arxiv.org/pdf/1711.05101).
+
 - Chicco, D., & Jurman, G. (2020). [The Advantages of the Matthews Correlation Coefficient (MCC) over F1 Score and Accuracy in Binary Classification Evaluation](https://bmcgenomics.biomedcentral.com/articles/10.1186/s12864-019-6413-7).
 
 - Sechidis, K., Tsoumakas, G., & Vlahavas, I. (2011). [On the Stratification of Multi-label Data](https://link.springer.com/chapter/10.1007/978-3-642-23808-6_10).
@@ -3848,6 +3850,16 @@ minBERT has much less capacity to compensate.
 - Wahle, J. P., Gipp, B., & Ruas, T. (2023). [Paraphrase Types for Generation and Detection](https://arxiv.org/pdf/2310.14863).
 
 - Kovatchev, V., Martí, M. A., & Salamó, M. (2018). [ETPC - A Paraphrase Identification Corpus Annotated with Extended Paraphrase Typology and Negation](https://aclanthology.org/L18-1221/).
+
+- Devlin, J., Chang, M.-W., Lee, K., & Toutanova, K. (2019). [BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding](https://arxiv.org/pdf/1810.04805).
+
+- Lewis, M., Liu, Y., Goyal, N., Ghazvininejad, M., Mohamed, A., Levy, O., Stoyanov, V., & Zettlemoyer, L. (2020). [BART: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension](https://arxiv.org/pdf/1910.13461).
+
+- Lin, T.-Y., Goyal, P., Girshick, R., He, K., & Dollár, P. (2017). [Focal Loss for Dense Object Detection](https://arxiv.org/pdf/1708.02002).
+
+- Akiba, T., Sano, S., Yanase, T., Ohta, T., & Koyama, M. (2019). [Optuna: A Next-generation Hyperparameter Optimization Framework](https://arxiv.org/pdf/1907.10902).
+
+- Sechidis, K., Tsoumakas, G., & Vlahavas, I. (2011). [On the Stratification of Multi-label Data](https://link.springer.com/chapter/10.1007/978-3-642-23808-6_10).
 
 # 7) BONUS D.2: Multitask Classification (SST + QQP + STS in one model)
 
